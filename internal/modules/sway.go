@@ -122,12 +122,17 @@ func (SwayModule) Links() core.LinkSet {
 		// WAYBAR_OUTPUT_NAME into on-click env). Degrades to a plain exec on
 		// an unpatched waybar, so the same config works either way.
 		{Src: core.ConfigPath("sway", "sway-bar-click"), Dst: core.HomeTarget(".local", "bin", "sway-bar-click")},
+
+		// The bar's wired and offline glyph. waybar's own network module is
+		// pinned to wifi, so a wired link (NetworkManager or systemd-networkd)
+		// is drawn by this instead.
+		{Src: core.ConfigPath("sway", "sway-network"), Dst: core.HomeTarget(".local", "bin", "sway-network")},
 	}
 }
 
 // Scripts that must be executable at the source, since a symlink inherits the
 // target's mode (same reason as devtools).
-var swayScripts = []string{"sway-powermenu", "sway-brightness", "sway-calendar", "sway-fx", "sway-workspaces", "sway-monocle", "sway-controlcenter", "sway-tray-filter", "sway-bar-click"}
+var swayScripts = []string{"sway-powermenu", "sway-brightness", "sway-calendar", "sway-fx", "sway-workspaces", "sway-monocle", "sway-controlcenter", "sway-tray-filter", "sway-bar-click", "sway-network"}
 
 // swayLegacyScripts are helpers this module used to link and no longer does.
 //
