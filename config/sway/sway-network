@@ -1,0 +1,59 @@
+#!/bin/sh
+# sway-network
+#
+# waybar custom module for every network state the native `network` module
+# cannot show. That module is pinned to `wl*` (see its block in
+# config/waybar/config), so it only ever sees the wifi interface: on a machine
+# with no wifi adapter it finds no interface at all and reports "disconnected",
+# and on a docked laptop with wifi off it hides a working wired link behind the
+# same crossed-out wifi glyph.
+#
+# Reads sysfs and `ip` only, so it works the same whether NetworkManager,
+# systemd-networkd or nothing manages the link. Prints one JSON line:
+#   wifi has carrier      -> empty text (hidden; the native module shows it)
+#   wired link with IPv4  -> ethernet glyph, class "ethernet"
+#   wired link, no IPv4   -> linked glyph, class "linked"
+#   nothing up            -> offline glyph, class "disconnected": the crossed-out
+#                            wifi glyph where a wifi adapter exists, the
+#                            crossed-out ethernet glyph where none does
+set -eu
+
+wifi_hw=0
+wired=""
+wired_addr=""
+linked=""
+
+for dev in /sys/class/net/*; do
+    name=${dev##*/}
+    # Physical devices only: lo, bridges, veths, tun and docker have no device link.
+    [ -e "$dev/device" ] || continue
+    carrier=$(cat "$dev/carrier" 2>/dev/null || echo 0)
+    if [ -d "$dev/wireless" ] || [ -e "$dev/phy80211" ]; then
+        wifi_hw=1
+        if [ "$carrier" = 1 ]; then
+            printf '{"text": "", "class": "wifi"}\n'
+            exit 0
+        fi
+        continue
+    fi
+    [ "$carrier" = 1 ] || continue
+    addr=$(ip -4 -o addr show dev "$name" scope global 2>/dev/null | awk '{print $4; exit}')
+    if [ -n "$addr" ]; then
+        if [ -z "$wired" ]; then
+            wired=$name
+            wired_addr=$addr
+        fi
+    elif [ -z "$linked" ]; then
+        linked=$name
+    fi
+done
+
+if [ -n "$wired" ]; then
+    printf '{"text": "󰈀", "class": "ethernet", "tooltip": "<b>%s</b>\\n%s"}\n' "$wired" "$wired_addr"
+elif [ -n "$linked" ]; then
+    printf '{"text": "󰈁", "class": "linked", "tooltip": "<b>%s</b>\\nNo address"}\n' "$linked"
+elif [ "$wifi_hw" = 1 ]; then
+    printf '{"text": "󰤮", "class": "disconnected", "tooltip": "Offline"}\n'
+else
+    printf '{"text": "󰈂", "class": "disconnected", "tooltip": "Offline"}\n'
+fi
