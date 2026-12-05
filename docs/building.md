@@ -60,17 +60,15 @@ dfinstall version v1.0.0
 
 ## Releases
 
-Releases are cut by promoting `develop` to `main` with a PR, then tagging the `develop` side of that merge:
+Work lands on `main` through pull requests; a release is a tag on `main`:
 
 ```bash
-gh pr create --base main --head develop   # CI green, then:
-gh pr merge
 git fetch origin
-git diff --quiet origin/main origin/main^2 && git tag v1.11.0 origin/main^2
-git push origin v1.11.0
+git tag v3.1.0 origin/main
+git push origin v3.1.0
 ```
 
-`origin/main^2` has exactly the tree `main` has, and unlike the merge commit it is also on `develop`, so `git describe` (and Go's version stamp) on a `develop` build names the latest release. Tags before `v1.11.0` sit on the merge commits instead, which is why `develop` merged `main` back once. The workflow refuses a tag that is not reachable from both branches.
+The workflow refuses a tag that is not reachable from `main`. Releases up to v3.0.x were cut from a separate `develop` branch, which is why older tags sit on the second parent of a `develop` to `main` merge.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
@@ -344,7 +342,7 @@ None of them can stand in for MDM, Santa, a corporate Nexus, or a particular Mac
 
 ## Continuous Integration
 
-CI runs on every push and pull request to `main` and `develop`, and on manual dispatch, via GitHub Actions (`.github/workflows/ci.yml`):
+CI runs on every push and pull request to `main`, and on manual dispatch, via GitHub Actions (`.github/workflows/ci.yml`):
 
 | Job | Checks |
 |-----|--------|
@@ -355,4 +353,4 @@ CI runs on every push and pull request to `main` and `develop`, and on manual di
 
 The `main` branch is protected: `go`, `go-macos` and `shellcheck` must pass before a pull request can merge.
 
-[Dependabot](../.github/dependabot.yml) opens weekly PRs against `develop` for Go modules and Actions. Minor and patch bumps are grouped into one PR per ecosystem; majors come one at a time, since they tend to need attention. The same checks gate them.
+[Dependabot](../.github/dependabot.yml) opens weekly PRs against `main` for Go modules and Actions. Minor and patch bumps are grouped into one PR per ecosystem; majors come one at a time, since they tend to need attention. The same checks gate them.

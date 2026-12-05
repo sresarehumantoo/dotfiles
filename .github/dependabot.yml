@@ -1,11 +1,6 @@
 # Dependabot config — automated dependency update PRs.
 # Docs: https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
 #
-# PRs target `develop` (not `main`) so dependency bumps flow through the same
-# branch as everything else and the develop → main release path stays linear.
-# Flip target-branch to "main" if you'd rather have surgical bumps land on the
-# protected branch directly — CI gates either way.
-#
 # Minor + patch updates are grouped into one PR per ecosystem per week so CI
 # doesn't run five separate times for routine bumps. Major updates stay
 # individual (default) because they tend to need attention.
@@ -15,7 +10,6 @@ updates:
   # Go module deps (cobra, huh, yaml.v3, x/term, ...)
   - package-ecosystem: "gomod"
     directory: "/"
-    target-branch: "develop"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -37,7 +31,6 @@ updates:
   # (actions/checkout, ludeeus/action-shellcheck, ...)
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "develop"
     schedule:
       interval: "weekly"
       day: "monday"

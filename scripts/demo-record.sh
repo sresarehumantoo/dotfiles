@@ -23,8 +23,6 @@ driver="$(mktemp -t dfinstall-driver.XXXXXX.sh)"
 # Pin DOTFILES to a pristine clone at the latest tag so the recording is stable
 # across re-shoots: doctor's clone-freshness then reads a clean, upstream-tracked
 # checkout instead of whatever branch happens to be checked out here.
-# Release tags sit on main's merge commits, which develop never contains, so a
-# describe from develop's HEAD would find a tag many releases old.
 tag="$(git -C "$repo" describe --tags --abbrev=0 origin/main 2>/dev/null || echo main)"
 clone="$(mktemp -d -t dfinstall-src.XXXXXX)"
 git clone --quiet --no-hardlinks "$repo" "$clone"
