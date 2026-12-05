@@ -36,7 +36,7 @@ func (DefaultShellModule) Install(ctx context.Context) error {
 
 	core.Info("Changing default shell to zsh...")
 	if !changeShell(ctx, zshPath) {
-		return fmt.Errorf("could not change the login shell; run: sudo chsh -s %s %s", zshPath, os.Getenv("USER"))
+		return fmt.Errorf("could not change the login shell; run: sudo %s", strings.Join(chshArgs(zshPath), " "))
 	}
 	core.Changed("default shell set to %s", zshPath)
 	noticeStaleSession()
@@ -62,18 +62,23 @@ func changeShell(ctx context.Context, zshPath string) bool {
 	// chsh refused (a wrong password, or an account with no password yet, as
 	// during bootstrap): sudo. With a terminal that may ask for the sudo
 	// password, as apt does; without one, only where sudo needs no prompt.
-	user := os.Getenv("USER")
 	if tty && !core.IsMac() {
-		if out, err := core.SudoCmd(ctx, "chsh", "-s", zshPath, user).CombinedOutput(); err != nil {
-			core.Debug("sudo chsh: %v: %s", err, strings.TrimSpace(string(out)))
-			return false
-		}
-		return true
+		return runCmd(ctx, "sudo", chshArgs(zshPath)...) == nil
 	}
 	if _, err := runProbe(ctx, "sudo", "-n", "true"); err == nil {
-		return runCmd(ctx, "sudo", "chsh", "-s", zshPath, user) == nil
+		return runCmd(ctx, "sudo", chshArgs(zshPath)...) == nil
 	}
 	return false
+}
+
+// chshArgs names the user when $USER is set; without it (a container started
+// with docker run -u, for one) chsh changes the caller's own shell.
+func chshArgs(zshPath string) []string {
+	args := []string{"chsh", "-s", zshPath}
+	if user := os.Getenv("USER"); user != "" {
+		args = append(args, user)
+	}
+	return args
 }
 
 // noticeStaleSession says when the running login session predates the change.

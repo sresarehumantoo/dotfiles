@@ -377,6 +377,7 @@ func checkLoginShell() func() string {
 		if err != nil || core.IsModuleSkipped("defaultshell") {
 			return ""
 		}
+		// Doctor has no context to inherit; ProbeTimeout bounds the lookup.
 		if shell := accountShell(context.Background()); shell != zshPath {
 			return fmt.Sprintf("%s, not zsh; run: dfinstall install defaultshell", shell)
 		}
