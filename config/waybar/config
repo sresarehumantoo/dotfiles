@@ -132,7 +132,7 @@
     // below.
     "group/status": {
         "orientation": "horizontal",
-        "modules": ["idle_inhibitor", "pulseaudio", "network", "battery", "custom/notification"]
+        "modules": ["idle_inhibitor", "pulseaudio", "network", "custom/network", "battery", "custom/notification"]
     },
 
     // ── The workspace row ──────────────────────────────────────────────────
@@ -406,6 +406,11 @@
     //      carrier or IP check (#2167). Safe here because this box has exactly
     //      one `wl` interface; a machine with two would need the exact name,
     //      which is per-host data and belongs in a local override, not here.
+    //   3. It cannot see a wired link at all. With no `wl` interface it finds
+    //      nothing and reports "disconnected", which drew the crossed-out wifi
+    //      glyph on a wired desktop with no wifi adapter. So this module only
+    //      draws wifi: disconnected is empty, and `custom/network` below draws
+    //      every state in which wifi has no carrier.
     "network": {
         // ⚠ Not optional. Everything nl80211-derived — essid, signalStrength,
         // the icon ramp — is refreshed ONLY by this timer, and the default is
@@ -417,7 +422,7 @@
         "format-wifi": "{icon}",
         "format-ethernet": "{icon}",
         "format-linked": "{icon}",
-        "format-disconnected": "{icon}",
+        "format-disconnected": "",
         // ⚠ Object form, keyed by state — NOT a flat array. format-icons is
         // indexed by signal strength, and signal strength is 0 in every
         // non-wifi state, so a flat array silently renders icons[0] (the
@@ -468,6 +473,22 @@
         // the `exec nm-applet` line in config/sway/config. sway-controlcenter sends a
         // password it collected itself over D-Bus, so it does not need the
         // agent — but a REJECTED key, and every 802.1X network, still does.)
+        "on-click-right": "$HOME/.local/bin/sway-bar-click nm-connection-editor"
+    },
+
+    // Wired, and offline, for the native module above, which is pinned to
+    // `wl*` and so only ever draws wifi. Empty while wifi has carrier, so a
+    // laptop on wifi looks exactly as before; otherwise the ethernet glyph for
+    // a physical wired link, or the offline glyph (crossed-out wifi where a wifi
+    // adapter exists, crossed-out ethernet where none does). sysfs and `ip`
+    // only, so a link managed by systemd-networkd shows the same as one managed
+    // by NetworkManager. Clicks match the native module's.
+    "custom/network": {
+        "exec": "$HOME/.local/bin/sway-network",
+        "return-type": "json",
+        "interval": 5,
+        "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-controlcenter",
+        "on-click-middle": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw",
         "on-click-right": "$HOME/.local/bin/sway-bar-click nm-connection-editor"
     },
 

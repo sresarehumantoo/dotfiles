@@ -244,7 +244,12 @@ re-adding percentages, note what each removal bought:
   which is the part you read at a glance.
 - **Network is icon-only.** The glyph is a signal-strength ramp; SSID, address
   and dBm are one hover away, and the picker is one **middle**-click away (see
-  *The wifi picker*).
+  *The wifi picker*). Two modules share the job: waybar's `network`, pinned to
+  `wl*`, draws wifi and hides otherwise, and `custom/network`
+  (`sway-network`, sysfs and `ip` only) draws a wired link and the offline
+  glyph whenever wifi has no carrier. A wired machine with no wifi adapter, or
+  a docked laptop with wifi off, shows the ethernet glyph whether
+  NetworkManager or systemd-networkd manages the link.
 - **Battery keeps its percentage**, and the clock keeps the date. These are read
   at rest rather than adjusted, so a number earns its place.
 
@@ -1572,8 +1577,8 @@ So the pill moved onto two groups:
 - `group/indicators`: privacy · mpris · network#vpn. **Every member must be
   self-hiding**; an always-visible module in here pins the pill open and
   collapses the distinction it exists to draw.
-- `group/status`: idle_inhibitor · pulseaudio · network · battery ·
-  custom/notification (hub still last, at the corner).
+- `group/status`: idle_inhibitor · pulseaudio · network · custom/network ·
+  battery · custom/notification (hub still last, at the corner).
 
 > [!WARNING]
 > **`#indicators` must carry no `border` and no horizontal `padding`.** Zeroing
