@@ -307,7 +307,7 @@ apt_list=/etc/apt/sources.list.d/dfinstall.list
 # apt runs, and returns non-zero for the caller to build from source.
 install_release() {
     header "Installing dfinstall from ${apt_url}"
-    if dpkg-query -W -f='${Status}' dfinstall 2>/dev/null | grep -q 'install ok installed'; then
+    if grep -q 'install ok installed' < <(dpkg-query -W -f='${Status}' dfinstall 2>/dev/null); then
         ok "Already installed: $(dfinstall --version)"
         return 0
     fi

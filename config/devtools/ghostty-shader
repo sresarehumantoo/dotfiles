@@ -54,7 +54,7 @@ detect_renderer() {
     for tool in glxinfo eglinfo; do
         command -v "$tool" >/dev/null 2>&1 || continue
         # Some of these exit non-zero without a display; take what we can get.
-        RENDERER="$("$tool" -B 2>/dev/null | grep -i -m1 'renderer' || true)"
+        RENDERER="$(grep -i -m1 'renderer' < <("$tool" -B 2>/dev/null) || true)"
         if [[ -n "$RENDERER" ]]; then
             RENDERER_CERTAIN=true
             return
@@ -113,7 +113,7 @@ current_state() {
 # Confirm what Ghostty actually resolved, rather than trusting the file we wrote.
 verify() {
     command -v ghostty >/dev/null 2>&1 || return 0
-    if ghostty +show-config 2>/dev/null | grep -q '^custom-shader = '; then
+    if grep -q '^custom-shader = ' < <(ghostty +show-config 2>/dev/null); then
         info "ghostty +show-config: shader IS set"
     else
         info "ghostty +show-config: shader is NOT set"

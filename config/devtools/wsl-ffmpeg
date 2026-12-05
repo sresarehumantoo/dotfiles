@@ -158,7 +158,7 @@ ok "$version"
 
 # ddagrab is the whole reason for installing this; a build without it is useless
 # here, and finding that out now beats finding out mid-recording.
-if "$TARGET" -hide_banner -filters 2>/dev/null | grep -q ddagrab; then
+if grep -q ddagrab < <("$TARGET" -hide_banner -filters 2>/dev/null); then
     ok "ddagrab present — screen capture available"
 else
     err "This build has no ddagrab filter, so demorec cannot capture with it."
