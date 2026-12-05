@@ -13,7 +13,7 @@ services:
       dockerfile: container/Dockerfile
       args:
         USERNAME: ${BOX_USER:-owen}
-        BRANCH: ${BOX_BRANCH:-develop}
+        BRANCH: ${BOX_BRANCH:-main}
         # Set BOX_BUILD_NEOVIM=0 for a much faster image using Debian's nvim.
         BUILD_NEOVIM: ${BOX_BUILD_NEOVIM:-1}
     image: dotfiles-box:latest

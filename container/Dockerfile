@@ -11,7 +11,7 @@
 FROM debian:trixie
 
 ARG USERNAME=owen
-ARG BRANCH=develop
+ARG BRANCH=main
 # Building Neovim from source takes several minutes. Set to 0 for a fast image
 # that uses Debian's packaged nvim instead (kickstart may warn on older versions).
 ARG BUILD_NEOVIM=1
