@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
-	"golang.org/x/term"
 )
 
 type DefaultShellModule struct{}
@@ -44,7 +43,7 @@ func (DefaultShellModule) Install(ctx context.Context) error {
 }
 
 func changeShell(ctx context.Context, zshPath string) bool {
-	tty := core.Interactive && term.IsTerminal(int(os.Stdin.Fd()))
+	tty := canPrompt()
 
 	// Plain chsh needs no root: it asks for the user's own password. That
 	// needs a terminal.

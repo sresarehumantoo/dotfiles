@@ -214,7 +214,8 @@ func gitLines(ctx context.Context, dir string, args ...string) ([]string, error)
 	return strings.Split(out, "\n"), nil
 }
 
-func canPrompt() bool {
+// canPrompt is a variable so tests can stand in for a terminal.
+var canPrompt = func() bool {
 	return core.Interactive && term.IsTerminal(int(os.Stdin.Fd()))
 }
 
