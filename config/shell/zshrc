@@ -100,6 +100,11 @@ if [[ -z "$DF_NO_TMUX" || "$DF_NO_TMUX" == 0 ]] \
   done
   unset _df_env
 
+  # A NEW SERVER TAKES default-shell FROM ITS $SHELL, and a desktop session
+  # begun before `chsh` to zsh still exports the old shell, so every pane ran
+  # bash even though the terminal started zsh. This shell is zsh: pass it on.
+  [[ $SHELL == */zsh ]] || (( ! $+commands[zsh] )) || export SHELL=$commands[zsh]
+
   # Which session to join. DF_TMUX_SESSION=work gives that terminal its own,
   # instead of joining the shared one:
   #
