@@ -130,6 +130,11 @@ jobs:
           name: packages
           path: packages
 
+      # apt-ftparchive is in apt-utils, which the ubuntu-latest image no longer ships.
+      - if: env.SIGNING_KEY != ''
+        name: Install apt-utils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
+
       - if: env.SIGNING_KEY != ''
         name: Import the signing key
         run: |
