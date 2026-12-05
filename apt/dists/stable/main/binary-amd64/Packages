@@ -1,23 +1,5 @@
 Package: dfinstall
 Architecture: amd64
-Version: 3.0.0
-Priority: optional
-Section: utils
-Maintainer: SREsAreHumanToo <88474954+sresarehumantoo@users.noreply.github.com>
-Installed-Size: 12095
-Depends: curl
-Recommends: git
-Filename: pool/main/d/dfinstall/dfinstall_3.0.0_amd64.deb
-Size: 5151890
-MD5sum: 14737c3d82fe480c4de05afe02ce12d4
-SHA1: c74ef9743287ad9f8f69a29e07521df537defa00
-SHA256: 42d44090f584bf253cdcdfa8ce5c90998cc5c3ffe287887a4f0e666576a38051
-SHA512: 53d611458515e0b4ed202042ecd900b8f129c50da5e7e585d0996785389241edf6b9b1723c93b836ee97f24fbe3f6524270521115ade3e12e957f6267de2b140
-Homepage: https://github.com/sresarehumantoo/dotfiles
-Description: Dotfiles installer and manager
-
-Package: dfinstall
-Architecture: amd64
 Version: 3.0.1
 Priority: optional
 Section: utils
@@ -49,6 +31,24 @@ MD5sum: 9e407d84325cd9757618e03c5e722a5e
 SHA1: 5756d1a57f8379bdd70904d3d142f5794ed60aad
 SHA256: 5fe18f6ec24d3077521be7f053e8fb79e598be3ef1797a0c284f2b234f534ada
 SHA512: f79e7f63af3a6f0444c26bbe2159b912fa183847b32ccdd1dce6fb85d8cec7b9be0831550c80c341b0606cd706978fdb329410bc741723f12c1a433afb76aa11
+Homepage: https://github.com/sresarehumantoo/dotfiles
+Description: Dotfiles installer and manager
+
+Package: dfinstall
+Architecture: amd64
+Version: 3.1.0
+Priority: optional
+Section: utils
+Maintainer: SREsAreHumanToo <88474954+sresarehumantoo@users.noreply.github.com>
+Installed-Size: 12102
+Depends: curl
+Recommends: git
+Filename: pool/main/d/dfinstall/dfinstall_3.1.0_amd64.deb
+Size: 5155822
+MD5sum: 42d92d5804265eb5432eb716015f8ada
+SHA1: 9242af599e6ac365a772841cef1daba7dcb9b4d9
+SHA256: 3afa162d5ce3cefc37432c226aa741c7407aa81610058b83750caadeeb923694
+SHA512: 5773f15044e67f1ac340dc9156f0a5a9eccc0396bd21bb4073b0255a63e943d0e3819b0139ec149ba811429a0740a5d54e6729c125af2f87a3b0f462d29125cb
 Homepage: https://github.com/sresarehumantoo/dotfiles
 Description: Dotfiles installer and manager
 
