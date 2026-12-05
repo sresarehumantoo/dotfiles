@@ -2,8 +2,10 @@ package modules
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
@@ -23,6 +25,7 @@ func (DefaultShellModule) Install(ctx context.Context) error {
 
 	if accountShell(ctx) == zshPath {
 		core.Ok("Default shell is already zsh")
+		noticeStaleSession()
 		return nil
 	}
 
@@ -32,31 +35,63 @@ func (DefaultShellModule) Install(ctx context.Context) error {
 	}
 
 	core.Info("Changing default shell to zsh...")
+	if !changeShell(ctx, zshPath) {
+		return fmt.Errorf("could not change the login shell; run: sudo chsh -s %s %s", zshPath, os.Getenv("USER"))
+	}
+	core.Changed("default shell set to %s", zshPath)
+	noticeStaleSession()
+	return nil
+}
+
+func changeShell(ctx context.Context, zshPath string) bool {
+	tty := core.Interactive && term.IsTerminal(int(os.Stdin.Fd()))
 
 	// Plain chsh needs no root: it asks for the user's own password. That
 	// needs a terminal.
-	if core.Interactive && term.IsTerminal(int(os.Stdin.Fd())) {
+	if tty {
 		cmd := exec.CommandContext(ctx, "chsh", "-s", zshPath)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		core.PauseSpinner()
 		err := cmd.Run()
 		core.ResumeSpinner()
 		if err == nil {
-			core.Changed("default shell set to %s", zshPath)
-			return nil
+			return true
 		}
 	}
 
-	// No terminal, or chsh refused (an account with no password yet, as during
-	// bootstrap): sudo, but only where it needs no prompt.
-	if _, err := runProbe(ctx, "sudo", "-n", "true"); err == nil {
-		if err := runCmd(ctx, "sudo", "chsh", "-s", zshPath, os.Getenv("USER")); err == nil {
-			core.Changed("default shell set to %s", zshPath)
-			return nil
+	// chsh refused (a wrong password, or an account with no password yet, as
+	// during bootstrap): sudo. With a terminal that may ask for the sudo
+	// password, as apt does; without one, only where sudo needs no prompt.
+	user := os.Getenv("USER")
+	if tty && !core.IsMac() {
+		if out, err := core.SudoCmd(ctx, "chsh", "-s", zshPath, user).CombinedOutput(); err != nil {
+			core.Debug("sudo chsh: %v: %s", err, strings.TrimSpace(string(out)))
+			return false
 		}
+		return true
 	}
-	core.Warn("Could not change shell; run: chsh -s %s", zshPath)
-	return nil
+	if _, err := runProbe(ctx, "sudo", "-n", "true"); err == nil {
+		return runCmd(ctx, "sudo", "chsh", "-s", zshPath, user) == nil
+	}
+	return false
+}
+
+// noticeStaleSession says when the running login session predates the change.
+// Terminals start $SHELL, which the session inherited at login, so a desktop
+// that was already up keeps opening the old shell (and so no tmux, which
+// starts from .zshrc) until the user logs out and back in.
+func noticeStaleSession() {
+	if s := staleSessionShell(); s != "" {
+		core.Notice("This login session started with SHELL=%s, so terminals opened from it still run that shell. Log out and back in to get zsh.", s)
+	}
+}
+
+// staleSessionShell is $SHELL when it is set and is not zsh, else "".
+func staleSessionShell() string {
+	if s := os.Getenv("SHELL"); s != "" && filepath.Base(s) != "zsh" {
+		return s
+	}
+	return ""
 }
 
 func (DefaultShellModule) Status() core.ModuleStatus {

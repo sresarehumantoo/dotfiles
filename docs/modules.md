@@ -950,6 +950,8 @@ After installing, enables/starts the relevant systemd units (`qemu-guest-agent`,
 
 Sets zsh as the default login shell. Skips when the account's recorded login shell (`getent passwd`, or `dscl` on macOS) is already the zsh path resolved from `$PATH`; `$SHELL` is not used, because it only changes at the next login. A shell of `/usr/local/bin/zsh` against a resolved `/usr/bin/zsh` does *not* count as already set.
 
-With a terminal it runs plain `chsh -s <zsh>`, which asks for the user's own password and needs no root. Without one (a piped bootstrap, for example), or when plain `chsh` fails, it uses `sudo chsh` only if sudo needs no password (a NOPASSWD rule, cached credentials, the bootstrap drop-in). Otherwise it warns with the `chsh -s <path>` command to run.
+With a terminal it runs plain `chsh -s <zsh>`, which asks for the user's own password and needs no root. If that fails, on Linux it falls back to `sudo chsh` through the usual sudo prompt. Without a terminal (a piped bootstrap, for example) it uses `sudo chsh` only if sudo needs no password (a NOPASSWD rule, cached credentials, the bootstrap drop-in). If nothing works the module fails, naming the `sudo chsh -s <path> <user>` command to run, rather than reporting success.
+
+The change only reaches sessions started after it: a desktop that was already logged in keeps the old `$SHELL`, and terminals it opens (Ghostty included) run that shell, so `.zshrc` and its tmux autostart never load. When `$SHELL` is not zsh, install prints a notice to log out and back in, and `doctor`'s `login shell` row says the same.
 
 **Status:** Reports "zsh" if the account's login shell is zsh, or that shell's path.
