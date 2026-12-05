@@ -167,7 +167,7 @@ find_brew() {
 }
 
 is_admin() {
-    id -Gn | tr ' ' '\n' | grep -qx admin
+    grep -qx admin < <(id -Gn | tr ' ' '\n')
 }
 
 # Everything here runs as the user. On a managed Mac the things that can stop
@@ -179,10 +179,10 @@ preflight() {
     else
         info "Standard account: apps go to ~/Applications when /Applications is not writable"
     fi
-    if profiles status -type enrollment 2>/dev/null | grep -q 'MDM enrollment: Yes'; then
+    if grep -q 'MDM enrollment: Yes' < <(profiles status -type enrollment 2>/dev/null); then
         info "MDM enrolled"
     fi
-    if command -v santactl &>/dev/null && santactl status 2>/dev/null | grep -Eq 'Mode +\| +Lockdown'; then
+    if command -v santactl &>/dev/null && grep -Eq 'Mode +\| +Lockdown' < <(santactl status 2>/dev/null); then
         warn "Santa is in Lockdown: dfinstall (it is not signed by a developer ID, whether installed from the tap or built here) and locally built tools stay blocked until IT allowlists them"
     fi
     if find_brew; then

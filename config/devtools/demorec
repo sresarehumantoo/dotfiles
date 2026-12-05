@@ -548,8 +548,7 @@ wsl_ffmpeg_pids() {
 # runs repeatedly, and spawning PowerShell each time made `stop` take seconds.
 wsl_pid_alive() {
     local wpid="$1"
-    tasklist.exe /NH /FI "PID eq $wpid" 2>/dev/null | tr -d '\r' \
-        | grep -qE "[[:space:]]${wpid}[[:space:]]"
+    grep -qE "[[:space:]]${wpid}[[:space:]]" < <(tasklist.exe /NH /FI "PID eq $wpid" 2>/dev/null | tr -d '\r')
 }
 
 stop_wsl() {
