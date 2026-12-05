@@ -83,7 +83,7 @@ class Emitter:
     ⚠ THE FILES ARE PER-OUTPUT, AND THAT IS WHAT MAKES THE ROW MEAN ANYTHING
     ON A DOCK. There used to be one `slot-N.jsonl` shared by every bar, so all
     three bars painted identical state and the `.focused` chip lit on ALL of
-    them at once. Combined with `focus_follows_mouse no` and the
+    them at once. Combined with the
     `hide_edge_borders --i3 smart` note in docs/sway.md — which already records
     that one window per output leaves no border cue anywhere — that meant
     NOTHING on this desktop said which screen owned the focus. It is not
