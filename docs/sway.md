@@ -169,7 +169,9 @@ swaymsg -t get_outputs | grep -E 'make|model|serial|Output'
 > [!NOTE]
 > **`$mod+q` closes the focused window**, alongside the i3 default
 > `$mod+Shift+q` which stays bound for muscle memory. It is the FOCUSED window,
-> not the hovered one, and `focus_follows_mouse no` makes those different here.
+> not the hovered one. Hover-to-focus (`focus_follows_mouse yes`) usually makes
+> them the same, but a keyboard focus change leaves them apart until the pointer
+> moves.
 > A keyboard binding cannot target the hovered window at all: sway exposes no
 > pointer coordinates over IPC (`get_seats` carries `focus` and the device list
 > and nothing else). Mouse bindings are the exception, since they act on the
@@ -1193,8 +1195,8 @@ on eDP-1's bar and a click on DVI-I-1's bar produce identical env.
 
 That gap is what made the calendar and control-center panels open on the
 *focused* output rather than the *clicked* one (measured, and recorded in
-`CLAUDE.md`'s multi-monitor bullets). Without focus_follows_mouse (which owen
-declined) the click could not reach the routing decision. With the env var
+`CLAUDE.md`'s multi-monitor bullets). Hovering a bar moves no focus, even with
+focus_follows_mouse on, so the click could not reach the routing decision. With the env var
 threaded through, `sway-bar-click` reads it, focuses that output, and the
 existing "opens on focused output" behavior does the right thing.
 

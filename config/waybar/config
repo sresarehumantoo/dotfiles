@@ -155,8 +155,8 @@
     //
     // ⚠ THE PATH IS PER-OUTPUT, AND THAT IS THE WHOLE POINT. It used to be a
     // shared `slot-N.jsonl`, so all three bars painted identical state and the
-    // `.focused` chip lit on every screen at once. With `focus_follows_mouse
-    // no` and `hide_edge_borders --i3 smart` (which, per docs/sway.md, already
+    // `.focused` chip lit on every screen at once. With
+    // `hide_edge_borders --i3 smart` (which, per docs/sway.md, already
     // leaves one window per output with no border cue), that meant nothing on
     // this desktop said which screen owned the focus — and the focused output
     // is what decides where sway-calendar and sway-controlcenter open. Now

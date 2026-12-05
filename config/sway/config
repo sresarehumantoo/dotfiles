@@ -181,8 +181,8 @@ include $HOME/.config/sway/outputs.conf
 exec_always sh -c 'command -v kanshi >/dev/null 2>&1 && [ -f "$HOME/.config/kanshi/config" ] || exit 0; pkill -HUP -x kanshi || kanshi &'
 
 ### Input ------------------------------------------------------------------
-# "Don't reject the mouse": click-to-focus, not follow-mouse.
-focus_follows_mouse no
+# Hover to focus.
+focus_follows_mouse yes
 mouse_warping      output
 
 input type:touchpad {
@@ -218,10 +218,10 @@ bindsym $mod+e      exec nautilus
 # Close the focused window. $mod+Shift+q is the i3/sway default and stays bound
 # for muscle memory; $mod+q is the same command, one key shorter.
 #
-# ⚠ Focused, not hovered — and on this box those differ, because
-# `focus_follows_mouse no` above is deliberate. A keyboard binding cannot target
-# the hovered window: sway exposes no pointer coordinates over IPC, so there is
-# nothing for a helper to query. Mouse bindings are the exception (they act on
+# ⚠ Focused, not hovered. With focus_follows_mouse those usually match, but a
+# keyboard focus change leaves them apart until the pointer moves. A keyboard
+# binding cannot target the hovered window: sway exposes no pointer coordinates
+# over IPC, so there is nothing for a helper to query. Mouse bindings are the exception (they act on
 # the container under the pointer), so hover-close, if ever wanted, is
 # `bindsym --whole-window $mod+button2 kill` beside `floating_modifier`.
 bindsym $mod+q       kill
