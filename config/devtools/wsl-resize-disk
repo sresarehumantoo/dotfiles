@@ -77,7 +77,7 @@ else
     vhdx_path=""
     if [[ -n "$distro" ]]; then
         for candidate in "${all_vhdx[@]}"; do
-            if echo "$candidate" | grep -qi "$distro"; then
+            if grep -qi "$distro" <<<"$candidate"; then
                 vhdx_path="$candidate"
                 break
             fi

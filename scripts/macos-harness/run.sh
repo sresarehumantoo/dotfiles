@@ -353,7 +353,7 @@ tool_probe() {
         printf '%s -' "$name"
     elif out="$(perl -e 'alarm 90; exec @ARGV' "$@" 2>&1)"; then
         printf '%s ok' "$name"
-    elif printf '%s' "$out" | grep -qiE 'certif|ssl|tls|self.signed|local issuer|CERT_'; then
+    elif grep -qiE 'certif|ssl|tls|self.signed|local issuer|CERT_' <<<"$out"; then
         printf '%s FAIL(cert)' "$name"
     else
         printf '%s FAIL' "$name"
