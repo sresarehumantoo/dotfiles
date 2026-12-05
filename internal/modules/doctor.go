@@ -31,6 +31,7 @@ func RunDoctorChecks() []DoctorResult {
 		{"go", checkCommand("go")},
 		{"nvim", checkCommand("nvim")},
 		{"zsh", checkCommand("zsh")},
+		{"login shell", checkLoginShell()},
 		{"tmux", checkCommand("tmux")},
 		{"git", checkCommand("git")},
 		{"delta", checkCommand("delta")},
@@ -362,6 +363,25 @@ func checkCommand(name string) func() string {
 	return func() string {
 		if _, err := exec.LookPath(name); err != nil {
 			return "not found"
+		}
+		return ""
+	}
+}
+
+// checkLoginShell reports an account whose login shell is not zsh, and a
+// session that started before it became zsh, which still hands its terminals
+// the old $SHELL.
+func checkLoginShell() func() string {
+	return func() string {
+		zshPath, err := loginZsh()
+		if err != nil || core.IsModuleSkipped("defaultshell") {
+			return ""
+		}
+		if shell := accountShell(context.Background()); shell != zshPath {
+			return fmt.Sprintf("%s, not zsh; run: dfinstall install defaultshell", shell)
+		}
+		if s := staleSessionShell(); s != "" {
+			return fmt.Sprintf("zsh, but this session started with SHELL=%s; log out and back in", s)
 		}
 		return ""
 	}
