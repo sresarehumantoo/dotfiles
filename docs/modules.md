@@ -20,13 +20,15 @@ Reports which UTF-8 locale shells will get, and changes nothing on the system. `
 
 Installs core system packages using the detected package manager (apt-get, dnf, pacman, or brew).
 
-**Packages:** git, zsh, curl, wget, htop, rsync, tmux, nodejs, npm, python3, golang, gh, locales, zsh-syntax-highlighting
+**Packages:** git, zsh, curl, wget, htop, rsync, tmux, nodejs, npm, python3, golang (macOS only), gh, locales, zsh-syntax-highlighting
 
 `gh` is here because `config/git/gitconfig` uses `gh auth git-credential` as the github.com credential helper.
 
 On macOS it also installs the GNU userland from Homebrew (`macGNUFormulae`): coreutils, findutils, gnu-sed, grep, gawk, gnu-tar, make, diffutils, bash and rsync, checked by formula since Apple ships its own `sed`, `bash` and `rsync`. `~/.profile` and `~/.zsh.d/path.zsh` put each keg's `libexec/gnubin` ahead of `/usr/bin`, so the unprefixed names are the GNU ones, as on Linux. The gnubin list is named rather than globbed: libtool has a gnubin too, and GNU libtool in front of Apple's breaks native builds. `path.zsh` also re-prepends Homebrew itself, because `/etc/zprofile`'s `path_helper` moves `/usr/bin` back to the front in every login shell, which includes each tmux pane.
 
 Neovim is deliberately **not** installed here: apt's neovim is too old (Debian stable ships 0.7–0.10, telescope.nvim needs >= 0.11), so the nvim module installs the official prebuilt tarball instead.
+
+Go comes from here only on macOS, where Homebrew's `go` tracks upstream. Distro Go lags the `go` directive of current modules (Debian 13 ships 1.24), so on Linux the extras module installs the upstream toolchain instead.
 
 Skips packages that are already installed. External command output is suppressed in default mode (shown with `-v`). Spinner pauses automatically for sudo password prompts.
 
@@ -48,7 +50,7 @@ Links `config/tealdeer/config.toml` to `$XDG_CONFIG_HOME/tealdeer/config.toml`, 
 
 **File:** `modules/extras.go`
 
-Three groups of additional tooling:
+Additional tooling:
 
 **CLI Utilities:** xclip, tree, fzf, ripgrep, fd-find, bat, jq, unzip, make, build-essential, tealdeer
 
@@ -68,6 +70,12 @@ Three groups of additional tooling:
 - Linux: the official installer with `--no-modify-path`, because the rc files it would append to are symlinks into this repo; `~/.profile` and `path.zsh` put `~/.cargo/bin` on PATH
 - macOS: Homebrew's keg-only `rustup` instead of `curl | sh`, which managed Macs often forbid; its `bin` (with the cargo/rustc proxies) goes on PATH the same way
 
+**Go (Linux):**
+- The latest stable release from go.dev, unpacked into `~/.local/go` and linked as `~/.local/bin/go` and `gofmt`, no root. The archive is checked against the sha256 that `go.dev/dl/?mode=json` publishes; Go has no signed checksum file like HashiCorp's.
+- A toolchain already in `~/.local/go` is adopted as is. `--upgrade` replaces it when go.dev lists a newer one, staged beside it and swapped in with a rename.
+- A distro `golang` installed earlier stays in place; `~/.local/bin` comes first on PATH. `~/.profile` and `path.zsh` put `${GOPATH:-$HOME/go}/bin`, where `go install` puts tools, right after it.
+- macOS keeps Homebrew's `go` from the packages module.
+
 **Terraform:**
 - Linux and macOS: the latest release binary into `~/.local/bin`, no root. `SHA256SUMS` is verified against its detached signature, which must come from HashiCorp's release key (fingerprint pinned in `extras.go`); without `gpg` it falls back to the checksum alone and says so. Earlier versions added HashiCorp's apt repo instead; on those machines the repo and package are left as they are.
 - macOS used Homebrew's `hashicorp/tap/terraform` until Homebrew 7 began refusing untrusted taps; a terraform already on `PATH` from it is left in place.
@@ -78,7 +86,7 @@ Reads `/etc/os-release` for `VERSION_CODENAME` to construct the Docker apt repo 
 
 After installing tealdeer, updates the tldr page cache (best-effort; skipped silently on network failure).
 
-**Status:** Checks 19 binaries/packages (11 CLI utilities, 3 Python binaries, the `python3-venv` package, docker binary + rootless mode or an existing `docker` group membership, terraform, and the Docker apt keyring). The keyring check is offline: it catches an absent, unparseable, or expired key, but not a rotation; that is what the converge-time probe is for. Arch hosts install these tools from binaries and are not checked.
+**Status:** Checks 20 binaries/packages (11 CLI utilities, 3 Python binaries, the `python3-venv` package, docker binary + rootless mode or an existing `docker` group membership, Go (the `~/.local/go` toolchain and its links on Linux, `go` on macOS), terraform, and the Docker apt keyring). The keyring check is offline: it catches an absent, unparseable, or expired key, but not a rotation; that is what the converge-time probe is for. Arch hosts install these tools from binaries and are not checked.
 
 ---
 
