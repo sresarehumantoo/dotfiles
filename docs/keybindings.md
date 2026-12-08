@@ -51,7 +51,7 @@ The built-in keyboard's bottom row is remapped to Ctrl, Fn, Cmd, Opt, matching a
 
 ### Ghostty on macOS
 
-Ghostty's Linux defaults, on top of the macOS ones (`config/ghostty/macos.conf`).
+Ghostty's Linux defaults, on top of the macOS ones (`config/ghostty/macos.conf`). Ghostty's split bindings and `Alt+1..9` tab switching are unbound on every platform (`config/ghostty/config`): tmux owns panes and windows.
 
 | Key | Action |
 |-----|--------|
@@ -59,11 +59,6 @@ Ghostty's Linux defaults, on top of the macOS ones (`config/ghostty/macos.conf`)
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` / `Ctrl+Shift+A` | Copy / Paste / Select all |
 | `Ctrl+Shift+T` / `Ctrl+Shift+W` / `Ctrl+Shift+N` | New tab / Close tab / New window |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab (also `Ctrl+PageDown`/`PageUp`, `Ctrl+Shift+Right`/`Left`) |
-| `Ctrl+Shift+O` / `Ctrl+Shift+E` | Split right / split down |
-| `Ctrl+Shift+Enter` | Zoom the split |
-| `Cmd+Alt+arrows` | Move between splits (`Ctrl+Alt+arrows` belongs to AeroSpace) |
-| `Cmd+Ctrl+[` / `Cmd+Ctrl+]` | Previous / next split |
-| `Cmd+Ctrl+Shift+arrows` | Resize the split |
 | `Shift+PageUp` / `Shift+PageDown` (`Shift+Fn+Up` / `Shift+Fn+Down`) | Scroll back / forward |
 | `Shift+Home` / `Shift+End` | Top / bottom of scrollback |
 | `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Previous / next prompt |
