@@ -13,6 +13,9 @@ if [[ -n "$HOMEBREW_PREFIX" ]]; then
         $HOMEBREW_PREFIX/bin $HOMEBREW_PREFIX/sbin $path)
 fi
 [[ -d "$HOME/.cargo/bin" ]] && path=("$HOME/.cargo/bin" $path)
+# Where `go install` puts tools. ~/.local/bin still comes first, so the go
+# dfinstall links there wins over a distro one.
+[[ -d "${GOPATH:-$HOME/go}/bin" ]] && path=("${GOPATH:-$HOME/go}/bin" $path)
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$PATH:/usr/local/go/bin"
 

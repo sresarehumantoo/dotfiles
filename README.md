@@ -337,7 +337,7 @@ Modules run in this order, dependencies first. Each is documented in the [module
 | 1 | **locale** | Reports the UTF-8 locale shells get (`en_US.UTF-8`, else built-in `C.UTF-8`); no root |
 | 2 | **packages** | Core system packages via apt/dnf/pacman/brew (only what's missing) |
 | 3 | **tealdeer** | tldr config: system TLS roots, so `tldr --update` works behind a TLS-inspecting proxy |
-| 4 | **extras** | CLI utilities (fzf, ripgrep, bat, jq, fd), Python tooling, Docker, Terraform |
+| 4 | **extras** | CLI utilities (fzf, ripgrep, bat, jq, fd), Python tooling, Rust, Go, Docker, Terraform |
 | 5 | **toolkit** | External registry of security/CTF/dev tools (`--toolkit`) |
 | 6 | **delta** | [delta](https://github.com/dandavison/delta) git diff viewer |
 | 7 | **fonts** | IosevkaTerm Nerd Font (downloaded, pinned) + MesloLGS NF offline floor (bundled) |

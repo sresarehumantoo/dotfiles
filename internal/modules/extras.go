@@ -207,7 +207,7 @@ func userInGroup(group string) bool {
 
 func (ExtrasModule) Install(ctx context.Context) error {
 	if core.DryRun {
-		core.Info("would install: CLI utils, Python tooling, Rust, Docker, Terraform")
+		core.Info("would install: CLI utils, Python tooling, Rust, Go, Docker, Terraform")
 		return nil
 	}
 
@@ -284,6 +284,16 @@ func (ExtrasModule) Install(ctx context.Context) error {
 			core.Warn("rustup component add rust-src failed: %v", err)
 		} else {
 			core.Ok("Rust done")
+		}
+	}
+
+	// --- Go ---
+	if !core.IsMac() {
+		core.Info("Installing Go...")
+		if err := ensureGo(ctx); err != nil {
+			core.Warn("Go setup failed: %v", err)
+		} else {
+			core.Ok("Go done")
 		}
 	}
 
@@ -828,6 +838,20 @@ func (ExtrasModule) Status() core.ModuleStatus {
 			s.Missing++
 		}
 	} else if _, err := os.Stat(rootlessDockerUnit()); err == nil || userInGroup("docker") {
+		s.Linked++
+	} else {
+		s.Missing++
+	}
+
+	// Go (1 check): the upstream toolchain linked into ~/.local/bin on Linux,
+	// Homebrew's go on macOS.
+	if core.IsMac() {
+		if _, err := exec.LookPath("go"); err == nil {
+			s.Linked++
+		} else {
+			s.Missing++
+		}
+	} else if installedGo() != "" && goLinked() {
 		s.Linked++
 	} else {
 		s.Missing++

@@ -526,6 +526,12 @@ func (PackagesModule) Install(ctx context.Context) error {
 
 	var pkgs []string
 	for _, w := range wanted {
+		// Distro Go lags the go directive of current modules (Debian 13
+		// ships 1.24), so on Linux the extras module installs the upstream
+		// toolchain instead (golang.go). Homebrew's go tracks upstream.
+		if w.bin == "go" && !core.IsMac() {
+			continue
+		}
 		if _, err := exec.LookPath(w.bin); err != nil {
 			pkgs = append(pkgs, w.pkgs...)
 		}
