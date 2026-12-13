@@ -10,14 +10,9 @@
       "newline": true,
       "segments": [
         {
-          "type": "text",
-          "style": "plain",
-          "foreground": "242",
-          "template": "╭─"
-        },
-        {
           "type": "os",
           "style": "powerline",
+          "leading_powerline_symbol": "",
           "powerline_symbol": "",
           "foreground": "232",
           "background": "7",
@@ -31,9 +26,10 @@
           "background": "4",
           "options": {
             "style": "unique",
+            "display_root": true,
             "home_icon": "~"
           },
-          "template": " {{ .Path }} "
+          "template": " {{ if eq .Path \"~\" }}{{ else if hasPrefix \"~\" .Path }}{{ else }}{{ end }} {{ .Path }} "
         },
         {
           "type": "git",
@@ -46,12 +42,13 @@
           ],
           "options": {
             "fetch_status": true,
+            "branch_icon": " ",
             "branch_ahead_icon": "⇡",
             "branch_behind_icon": "⇣",
             "branch_identical_icon": "",
             "branch_gone_icon": ""
           },
-          "template": " {{ .HEAD }}{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Staging.Changed }} +{{ add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ end }}{{ if gt (add .Working.Modified .Working.Deleted) 0 }} !{{ add .Working.Modified .Working.Deleted }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
+          "template": " on {{ .HEAD }}{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Staging.Changed }} +{{ add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ end }}{{ if gt (add .Working.Modified .Working.Deleted) 0 }} !{{ add .Working.Modified .Working.Deleted }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
         }
       ]
     },
@@ -62,6 +59,7 @@
         {
           "type": "status",
           "style": "powerline",
+          "leading_powerline_symbol": "",
           "powerline_symbol": "",
           "invert_powerline": true,
           "foreground": "2",
@@ -84,20 +82,7 @@
             "threshold": 3000,
             "style": "round"
           },
-          "template": " took {{ .FormattedMs }} "
-        }
-      ]
-    },
-    {
-      "type": "prompt",
-      "alignment": "left",
-      "newline": true,
-      "segments": [
-        {
-          "type": "text",
-          "style": "plain",
-          "foreground": "242",
-          "template": "╰─"
+          "template": " took {{ .FormattedMs }}  "
         }
       ]
     }
