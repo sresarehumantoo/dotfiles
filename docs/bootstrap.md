@@ -59,6 +59,8 @@ powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1
 
 `-WhatIf` shows what would change and changes nothing. Re-running is safe: anything already in place is reported as `ok` and left alone. After fonts are installed, close every Windows Terminal window; a running Terminal does not see new fonts.
 
+Windows Terminal opens Windows PowerShell 5.1 by default, and a fragment cannot change that. Set it once by hand: in Terminal's Settings, under Startup, pick PowerShell (not Windows PowerShell) as the Default profile and save. Until then none of this shows unless you open a PowerShell tab from the new-tab menu. PowerShell 7 itself is not installed by the script (`winget install Microsoft.PowerShell` installs it).
+
 An existing PowerShell 7 profile is not overwritten. Move its contents to `profile.local.ps1` in the same directory, which the dotfiles profile loads last (the counterpart of `~/.zshrc.local`), then re-run; or pass `-Force`, which keeps the old file beside it as `Microsoft.PowerShell_profile.ps1.bak-<time>`. Windows PowerShell 5.1 has its own profile and is not touched.
 
 Because the profile is loaded from the checkout, `git pull` updates it. If the checkout moves, re-run the script from its new place, which points the stub there. The fragment is a copy (Windows Terminal rewrites `settings.json` itself, and symlinks need Developer Mode), so after a pull that changes it, or one that bumps a pinned version, re-run the script.
