@@ -1,8 +1,9 @@
 # Loaded by the one-line stub bootstrap/windows-setup.ps1 writes to $PROFILE.
 
-# pwsh imports PSReadLine only for an interactive console, so its absence means
-# -Command, -File, a redirected stdin or ssh with a command: none of this applies.
-if (-not (Get-Module PSReadLine)) { return }
+# Only for a console someone types at. pwsh skips PSReadLine for -Command, -File
+# and ssh with a command, but loads it for piped stdin (echo x | pwsh), where
+# the prompt and cursor escapes would land in the output.
+if (-not (Get-Module PSReadLine) -or [Console]::IsInputRedirected) { return }
 
 # Oh My Posh and eza, from bootstrap/windows-setup.ps1.
 $env:PATH = (Join-Path $env:LOCALAPPDATA dotfiles bin) + [IO.Path]::PathSeparator + $env:PATH

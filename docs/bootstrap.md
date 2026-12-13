@@ -75,7 +75,7 @@ What the profile carries over from zsh:
 | `ll`, `la` with eza's file icons | The same, through eza. It prints text, so pipe `Get-ChildItem` (`ls`, `dir`) when you want objects |
 | oh-my-zsh git aliases (`gst`, `gco`, `gp`, ...) | The same names. `gc`, `gcb`, `gl` and `gp` replace PowerShell's built-in aliases of those names; `gcm` stays `Get-Command` |
 
-The profile does nothing outside an interactive console, so `pwsh -Command`, scripts and ssh commands are unaffected.
+The profile returns straight away unless someone is typing at the console, so `pwsh -Command`, scripts, ssh commands and piped input (`... | pwsh`) are unaffected.
 
 To remove it all, delete the four locations in the table, and the font values under the registry key.
 
