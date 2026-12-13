@@ -1,7 +1,13 @@
 function .. { Set-Location .. }
 function ... { Set-Location ../.. }
-function ll { Get-ChildItem -Force @args }
-function la { Get-ChildItem -Force -Name @args }
+# eza prints text, not objects: pipe Get-ChildItem (ls, dir, gci) instead.
+if (Get-Command eza -CommandType Application -ErrorAction Ignore) {
+    function ll { eza -la --icons=auto @args }
+    function la { eza -a --icons=auto @args }
+} else {
+    function ll { Get-ChildItem -Force @args }
+    function la { Get-ChildItem -Force -Name @args }
+}
 function q { exit }
 
 if (Get-Command nvim -CommandType Application -ErrorAction Ignore) {

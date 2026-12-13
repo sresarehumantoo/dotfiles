@@ -52,6 +52,9 @@ jobs:
             if (-not (Test-Path -LiteralPath $path)) { throw "$name is not installed at $path" }
           }
 
+          & (Join-Path $env:LOCALAPPDATA 'dotfiles\bin\eza.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'eza did not run' }
+
           $omp = Join-Path $env:LOCALAPPDATA 'dotfiles\bin\oh-my-posh.exe'
           $prompt = & $omp print primary --config config\powershell\prompt.omp.json --shell pwsh
           if ($LASTEXITCODE -ne 0 -or -not $prompt) { throw 'oh-my-posh could not render the theme' }

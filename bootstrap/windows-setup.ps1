@@ -8,7 +8,8 @@
     Installs, for the current user and without admin rights:
     - IosevkaTerm Nerd Font (pinned release, sha256-verified) and the vendored
       MesloLGS NF fallback, as per-user fonts
-    - Oh My Posh (pinned release, sha256-verified) into %LOCALAPPDATA%\dotfiles\bin
+    - Oh My Posh and eza (pinned releases, sha256-verified) into
+      %LOCALAPPDATA%\dotfiles\bin, which the profile puts on PATH
     - a one-line PowerShell 7 profile that loads config\powershell\profile.ps1
       from this checkout, so a pull updates it
     - a Windows Terminal fragment with the color scheme and font for the
@@ -58,9 +59,17 @@ $OhMyPoshSha256 = @{
     ARM64 = 'dab388f1832bae1d0eb3d0d67a609ffa12e6125bd847f464dc16c5e66eefa70b'
 }
 
+# eza ships only an x86_64 Windows build; Windows 11 on ARM runs it emulated.
+$EzaTag = 'v0.23.5'
+$EzaZip = @{
+    Name   = 'eza.exe_x86_64-pc-windows-gnu.zip'
+    Sha256 = 'c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e'
+}
+$EzaExeSha256 = '913881562c22e4361ff787a338bc994aac9925ba6c329283a81d1cdd1314af98'
+
 $UserFontDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
 $UserFontKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
-# config\powershell\prompt.ps1 looks for Oh My Posh at this same path.
+# config\powershell\profile.ps1 puts this same directory on PATH.
 $BinDir = Join-Path $env:LOCALAPPDATA 'dotfiles\bin'
 $FragmentDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\dotfiles'
 
@@ -180,6 +189,41 @@ function Install-OhMyPosh {
     Write-Step changed "Oh My Posh $OhMyPoshTag"
 }
 
+function Install-Eza {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $exe = Join-Path $BinDir 'eza.exe'
+    if (Test-Sha256 $exe $EzaExeSha256) {
+        Write-Step ok "eza $EzaTag"
+        return
+    }
+    if (-not $PSCmdlet.ShouldProcess($exe, "install eza $EzaTag")) { return }
+
+    $tmp = New-TempDir
+    try {
+        $zip = Join-Path $tmp $EzaZip.Name
+        Save-Verified "https://github.com/eza-community/eza/releases/download/$EzaTag/$($EzaZip.Name)" $EzaZip.Sha256 $zip
+
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $entry = $archive.GetEntry('eza.exe')
+            if (-not $entry) { throw "eza.exe is not in $($EzaZip.Name)" }
+            $out = Join-Path $tmp 'eza.exe'
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $out)
+        } finally {
+            $archive.Dispose()
+        }
+        if (-not (Test-Sha256 $out $EzaExeSha256)) { throw 'sha256 mismatch for eza.exe' }
+        New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+        Move-Item -LiteralPath $out -Destination $exe -Force
+    } finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+    }
+    Write-Step changed "eza $EzaTag"
+}
+
 function Install-ProfileStub {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
@@ -242,6 +286,7 @@ function Main {
 
     $fontsChanged = Install-Fonts
     Install-OhMyPosh
+    Install-Eza
     Install-ProfileStub
     Install-TerminalFragment
 

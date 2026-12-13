@@ -47,7 +47,7 @@ The released dfinstall is used only on `main`, which releases are cut from. Anot
 | What | Where |
 |------|-------|
 | IosevkaTerm Nerd Font (pinned release, sha256-verified, the same four faces as Linux) and the vendored MesloLGS NF | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, registered under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` |
-| Oh My Posh (pinned release, sha256-verified) | `%LOCALAPPDATA%\dotfiles\bin\oh-my-posh.exe` |
+| Oh My Posh and eza (pinned releases, sha256-verified) | `%LOCALAPPDATA%\dotfiles\bin`, which the profile puts on PATH |
 | A one-line profile that dot-sources `config\powershell\profile.ps1` from the checkout | `Documents\PowerShell\Microsoft.PowerShell_profile.ps1` |
 | A fragment that gives the PowerShell 7 profile the color scheme, font and opacity | `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\dotfiles\dotfiles.json` |
 
@@ -67,11 +67,12 @@ What the profile carries over from zsh:
 
 | zsh | PowerShell |
 |-----|------------|
-| Powerlevel10k | Oh My Posh with `config\powershell\prompt.omp.json`, the same two-line layout and colors |
+| Powerlevel10k | Oh My Posh with `config\powershell\prompt.omp.json`: the same one-line layout, icons and colors. It is a port of `config/shell/p10k.zsh`, so a change to one belongs in the other |
 | zsh-autosuggestions, syntax highlighting | PSReadLine's inline history predictions and its own coloring |
 | `set -o vi`, `^A`/`^E`, block cursor per mode | PSReadLine vi mode with the same bindings and cursor shapes |
 | `HIST_IGNORE_ALL_DUPS`, unbounded history | `HistoryNoDuplicates`; PSReadLine caps history at 32767 entries |
-| `..`, `...`, `ll`, `la`, `q`, `vim` | The same names |
+| `..`, `...`, `q`, `vim` | The same names |
+| `ll`, `la` with eza's file icons | The same, through eza. It prints text, so pipe `Get-ChildItem` (`ls`, `dir`) when you want objects |
 | oh-my-zsh git aliases (`gst`, `gco`, `gp`, ...) | The same names. `gc`, `gcb`, `gl` and `gp` replace PowerShell's built-in aliases of those names; `gcm` stays `Get-Command` |
 
 The profile does nothing outside an interactive console, so `pwsh -Command`, scripts and ssh commands are unaffected.

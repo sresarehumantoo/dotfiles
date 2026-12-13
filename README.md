@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File .\bootstrap\wsl-bootstrap.ps1
 
 `-ExecutionPolicy Bypass` is needed because Windows refuses to run scripts by default; it applies to that one PowerShell process and changes no setting on the machine.
 
-**Windows**, natively: fonts, Oh My Posh, a PowerShell 7 profile and a Windows Terminal color scheme, all per user. No packages and no dfinstall, which does not run on Windows.
+**Windows**, natively: fonts, Oh My Posh, eza, a PowerShell 7 profile and a Windows Terminal color scheme, all per user. No packages and no dfinstall, which does not run on Windows.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1

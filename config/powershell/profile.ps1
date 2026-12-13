@@ -4,6 +4,9 @@
 # -Command, -File, a redirected stdin or ssh with a command: none of this applies.
 if (-not (Get-Module PSReadLine)) { return }
 
+# Oh My Posh and eza, from bootstrap/windows-setup.ps1.
+$env:PATH = (Join-Path $env:LOCALAPPDATA dotfiles bin) + [IO.Path]::PathSeparator + $env:PATH
+
 . (Join-Path $PSScriptRoot 'readline.ps1')
 . (Join-Path $PSScriptRoot 'aliases.ps1')
 . (Join-Path $PSScriptRoot 'prompt.ps1')
