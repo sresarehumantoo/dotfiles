@@ -85,6 +85,14 @@
             "style": "round"
           },
           "template": " took {{ .FormattedMs }}  "
+        },
+        {
+          "type": "session",
+          "style": "diamond",
+          "foreground": "3",
+          "background": "0",
+          "foreground_templates": ["{{ if .Root }}1{{ end }}"],
+          "template": "{{ if or .Root .SSHSession }}{{ if or (.Segments.Contains \"Executiontime\") .Segments.Status.Error }}<background,parentBackground></>{{ else }}╱{{ end }} with {{ .UserName }}@{{ .HostName }} {{ end }}"
         }
       ]
     }
