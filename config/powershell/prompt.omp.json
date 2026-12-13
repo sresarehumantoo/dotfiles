@@ -42,13 +42,14 @@
           ],
           "options": {
             "fetch_status": true,
+            "resolve_rebase_target": false,
             "branch_icon": " ",
             "branch_ahead_icon": "⇡",
             "branch_behind_icon": "⇣",
             "branch_identical_icon": "",
             "branch_gone_icon": ""
           },
-          "template": " on {{ .HEAD }}{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Staging.Changed }} +{{ add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ end }}{{ if gt (add .Working.Modified .Working.Deleted) 0 }} !{{ add .Working.Modified .Working.Deleted }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
+          "template": " on {{ .HEAD }}{{ if .BranchStatus }} {{ .BranchStatus }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Rebase }} <1>{{ if .Rebase.Onto }}rebase-i{{ else }}rebase{{ end }}{{ if .Rebase.Total }} {{ .Rebase.Current }}/{{ .Rebase.Total }}{{ end }}</>{{ else if .CherryPick }} <1>cherry</>{{ else if .Revert }} <1>revert</>{{ else if .Merge }} <1>merge</>{{ end }}{{ $conflicted := max .Working.Unmerged .Staging.Unmerged }}{{ if gt $conflicted 0 }} <1>~{{ $conflicted }}</>{{ end }}{{ $staged := add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ if gt $staged 0 }} +{{ $staged }}{{ end }}{{ $unstaged := add .Working.Added .Working.Modified .Working.Deleted }}{{ if gt $unstaged 0 }} !{{ $unstaged }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
         }
       ]
     },
