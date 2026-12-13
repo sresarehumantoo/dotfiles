@@ -38,7 +38,7 @@
           "foreground": "0",
           "background": "2",
           "background_templates": [
-            "{{ if or .Working.Changed .Staging.Changed }}3{{ end }}"
+            "{{ if gt (add .Staging.Added .Staging.Modified .Staging.Deleted .Working.Added .Working.Modified .Working.Deleted) 0 }}3{{ end }}"
           ],
           "options": {
             "fetch_status": true,
