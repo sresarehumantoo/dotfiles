@@ -268,6 +268,10 @@ function Main {
     if (-not (Test-Path (Join-Path $RepoRoot 'config\powershell\profile.ps1'))) {
         throw "$RepoRoot is not a dotfiles checkout; run this script from inside one"
     }
+    # .NET Framework can default to protocols GitHub no longer accepts.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    }
 
     $fontsChanged = Install-Fonts
     Install-OhMyPosh
