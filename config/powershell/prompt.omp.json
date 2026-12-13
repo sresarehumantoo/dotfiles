@@ -42,9 +42,16 @@
           ],
           "options": {
             "fetch_status": true,
-            "resolve_rebase_target": false
+            "resolve_rebase_target": false,
+            "git_icon": " ",
+            "github_icon": " ",
+            "gitlab_icon": " ",
+            "bitbucket_icon": " ",
+            "azure_devops_icon": " ",
+            "codeberg_icon": " ",
+            "codecommit_icon": " "
           },
-          "template": " on {{ $ref := .Ref }}{{ if gt (len $ref) 32 }}{{ $ref = print (substr 0 12 $ref) \"…\" (substr (int (sub (len $ref) 12)) (len $ref) $ref) }}{{ end }}{{ if not .Detached }} {{ $ref }}{{ else if ne .Ref .ShortHash }}<7>#</>{{ $ref }}{{ else }}<7>@</>{{ substr 0 8 .Hash }}{{ end }}{{ if or .Behind .Ahead }} {{ if .Behind }}⇣{{ .Behind }}{{ end }}{{ if .Ahead }}⇡{{ .Ahead }}{{ end }}{{ end }}{{ if and (or .PushBehind .PushAhead) (or (ne .PushBehind .Behind) (ne .PushAhead .Ahead)) }} {{ if .PushBehind }}⇠{{ .PushBehind }}{{ end }}{{ if .PushAhead }}⇢{{ .PushAhead }}{{ end }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Rebase }} <1>{{ if .Rebase.Onto }}rebase-i{{ else }}rebase{{ end }}{{ if .Rebase.Total }} {{ .Rebase.Current }}/{{ .Rebase.Total }}{{ end }}</>{{ else if .CherryPick }} <1>cherry</>{{ else if .Revert }} <1>revert</>{{ else if .Merge }} <1>merge</>{{ end }}{{ $conflicted := max .Working.Unmerged .Staging.Unmerged }}{{ if gt $conflicted 0 }} <1>~{{ $conflicted }}</>{{ end }}{{ $staged := add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ if gt $staged 0 }} +{{ $staged }}{{ end }}{{ $unstaged := add .Working.Added .Working.Modified .Working.Deleted }}{{ if gt $unstaged 0 }} !{{ $unstaged }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
+          "template": " on {{ if .Upstream }}{{ .UpstreamIcon }}{{ else }} {{ end }}{{ $ref := .Ref }}{{ if gt (len $ref) 32 }}{{ $ref = print (substr 0 12 $ref) \"…\" (substr (int (sub (len $ref) 12)) (len $ref) $ref) }}{{ end }}{{ if not .Detached }} {{ $ref }}{{ else if ne .Ref .ShortHash }}<7>#</>{{ $ref }}{{ else }}<7>@</>{{ substr 0 8 .Hash }}{{ end }}{{ if not .UpstreamGone }}{{ $remote := regexReplaceAll \"^[^/]*/\" .Upstream \"\" }}{{ if ne $remote .Ref }}<7>:</>{{ $remote }}{{ end }}{{ end }}{{ if regexMatch \"(^|[^[:alnum:]])(wip|WIP)([^[:alnum:]]|$)\" .Commit.Subject }} wip{{ end }}{{ if or .Behind .Ahead }} {{ if .Behind }}⇣{{ .Behind }}{{ end }}{{ if .Ahead }}⇡{{ .Ahead }}{{ end }}{{ end }}{{ if and (or .PushBehind .PushAhead) (or (ne .PushBehind .Behind) (ne .PushAhead .Ahead)) }} {{ if .PushBehind }}⇠{{ .PushBehind }}{{ end }}{{ if .PushAhead }}⇢{{ .PushAhead }}{{ end }}{{ end }}{{ if gt .StashCount 0 }} *{{ .StashCount }}{{ end }}{{ if .Rebase }} <1>{{ if .Rebase.Onto }}rebase-i{{ else }}rebase{{ end }}{{ if .Rebase.Total }} {{ .Rebase.Current }}/{{ .Rebase.Total }}{{ end }}</>{{ else if .CherryPick }} <1>cherry</>{{ else if .Revert }} <1>revert</>{{ else if .Merge }} <1>merge</>{{ end }}{{ $conflicted := max .Working.Unmerged .Staging.Unmerged }}{{ if gt $conflicted 0 }} <1>~{{ $conflicted }}</>{{ end }}{{ $staged := add .Staging.Added .Staging.Modified .Staging.Deleted }}{{ if gt $staged 0 }} +{{ $staged }}{{ end }}{{ $unstaged := add .Working.Added .Working.Modified .Working.Deleted }}{{ if gt $unstaged 0 }} !{{ $unstaged }}{{ end }}{{ if gt .Working.Untracked 0 }} ?{{ .Working.Untracked }}{{ end }} "
         }
       ]
     },
