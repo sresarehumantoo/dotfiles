@@ -8,20 +8,21 @@
       "type": "prompt",
       "alignment": "left",
       "newline": true,
+      "trailing_diamond": "",
       "segments": [
         {
           "type": "os",
-          "style": "powerline",
-          "leading_powerline_symbol": "",
-          "powerline_symbol": "",
+          "style": "diamond",
+          "leading_diamond": "",
+          "trailing_diamond": "",
           "foreground": "232",
           "background": "7",
           "template": " {{ .Icon }} "
         },
         {
           "type": "path",
-          "style": "powerline",
-          "powerline_symbol": "",
+          "style": "diamond",
+          "trailing_diamond": "",
           "foreground": "254",
           "background": "4",
           "options": {
@@ -33,8 +34,8 @@
         },
         {
           "type": "git",
-          "style": "powerline",
-          "powerline_symbol": "",
+          "style": "diamond",
+          "trailing_diamond": "",
           "foreground": "0",
           "background": "2",
           "background_templates": [
@@ -58,13 +59,12 @@
     {
       "type": "prompt",
       "alignment": "right",
+      "trailing_diamond": "",
       "segments": [
         {
           "type": "status",
-          "style": "powerline",
-          "leading_powerline_symbol": "",
-          "powerline_symbol": "",
-          "invert_powerline": true,
+          "style": "diamond",
+          "leading_diamond": "",
           "foreground": "2",
           "background": "0",
           "foreground_templates": ["{{ if .Error }}3{{ end }}"],
@@ -76,9 +76,8 @@
         },
         {
           "type": "executiontime",
-          "style": "powerline",
-          "powerline_symbol": "",
-          "invert_powerline": true,
+          "style": "diamond",
+          "leading_diamond": "",
           "foreground": "0",
           "background": "3",
           "options": {
