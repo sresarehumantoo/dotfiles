@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1
 
 An existing PowerShell 7 profile is not overwritten. Move its contents to `profile.local.ps1` in the same directory, which the dotfiles profile loads last (the counterpart of `~/.zshrc.local`), then re-run; or pass `-Force`, which keeps the old file beside it as `Microsoft.PowerShell_profile.ps1.bak-<time>`. Windows PowerShell 5.1 has its own profile and is not touched.
 
-Because the profile is loaded from the checkout, `git pull` updates it. The fragment is a copy (Windows Terminal rewrites `settings.json` itself, and symlinks need Developer Mode), so after a pull that changes it, or one that bumps a pinned version, re-run the script.
+Because the profile is loaded from the checkout, `git pull` updates it. If the checkout moves, re-run the script from its new place, which points the stub there. The fragment is a copy (Windows Terminal rewrites `settings.json` itself, and symlinks need Developer Mode), so after a pull that changes it, or one that bumps a pinned version, re-run the script.
 
 What the profile carries over from zsh:
 

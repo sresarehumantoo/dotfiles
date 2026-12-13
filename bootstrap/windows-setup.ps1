@@ -221,20 +221,23 @@ function Install-ProfileStub {
     $repoProfile = Join-Path $RepoRoot 'config\powershell\profile.ps1'
     $stub = ". '" + $repoProfile.Replace("'", "''") + "'"
 
+    # A stub for a checkout that has since moved is still ours to rewrite.
+    $oldStub = $false
     if (Test-Path -LiteralPath $profilePath) {
         $existing = [IO.File]::ReadAllText($profilePath).Trim()
         if ($existing -eq $stub) {
             Write-Step ok "profile $profilePath"
             return
         }
-        if (-not $Force) {
+        $oldStub = $existing -match "^\. '(?:[^'\r\n]|'')*\\config\\powershell\\profile\.ps1'$"
+        if (-not $oldStub -and -not $Force) {
             Write-Step skipped "profile $profilePath has other content; move it to profile.local.ps1 beside it, or re-run with -Force"
             return
         }
     }
     if (-not $PSCmdlet.ShouldProcess($profilePath, 'write the profile stub')) { return }
 
-    if (Test-Path -LiteralPath $profilePath) {
+    if ((Test-Path -LiteralPath $profilePath) -and -not $oldStub) {
         $backup = $profilePath + '.bak-' + (Get-Date -Format 'yyyyMMddHHmmss')
         Move-Item -LiteralPath $profilePath -Destination $backup
         Write-Step changed "kept the old profile as $backup"
