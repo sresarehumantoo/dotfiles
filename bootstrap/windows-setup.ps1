@@ -150,7 +150,8 @@ function Install-OhMyPosh {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
 
-    $arch = $env:PROCESSOR_ARCHITECTURE
+    # 32-bit PowerShell on 64-bit Windows sees x86 in PROCESSOR_ARCHITECTURE.
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $sha = $OhMyPoshSha256[$arch]
     if (-not $sha) { throw "no pinned Oh My Posh build for $arch" }
     $exe = Join-Path $BinDir 'oh-my-posh.exe'
