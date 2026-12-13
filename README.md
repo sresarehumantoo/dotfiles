@@ -93,6 +93,12 @@ powershell -ExecutionPolicy Bypass -File .\bootstrap\wsl-bootstrap.ps1
 
 `-ExecutionPolicy Bypass` is needed because Windows refuses to run scripts by default; it applies to that one PowerShell process and changes no setting on the machine.
 
+**Windows**, natively: fonts, Oh My Posh, a PowerShell 7 profile and a Windows Terminal color scheme, all per user. No packages and no dfinstall, which does not run on Windows.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1
+```
+
 **macOS**: installs the Xcode Command Line Tools, Homebrew, Ghostty and dfinstall (from the Homebrew tap), then installs the dotfiles from the configs the formula ships (`--clone` for a git clone). It asks before every step that changes the machine, and on a company-managed Mac nothing after it needs admin rights.
 
 ```bash
@@ -389,7 +395,7 @@ The [build guide](docs/building.md) covers building without Make, version stampi
 
 | Guide | Covers |
 |-------|--------|
-| [Bootstrapping](docs/bootstrap.md) | The WSL and macOS bootstrap scripts: flags, mirrors, managed Macs, TLS-inspecting proxies |
+| [Bootstrapping](docs/bootstrap.md) | The WSL, Windows and macOS bootstrap scripts: flags, mirrors, managed Macs, TLS-inspecting proxies |
 | [Architecture](docs/architecture.md) | Core systems, module interface, output pipeline, linking |
 | [Module Reference](docs/modules.md) | Detailed breakdown of every module |
 | [Building from Source](docs/building.md) | Requirements, releases, testing, project layout, CI |

@@ -3,6 +3,7 @@
 The bootstrap scripts take a machine with nothing on it to a full `dfinstall install all`. They install what dfinstall itself needs first (a distro, Homebrew, Ghostty), then dfinstall from its package channel, then run it.
 
 - [WSL from PowerShell](#wsl-from-powershell)
+- [Native Windows](#native-windows)
 - [macOS](#macos)
   - [Which Homebrew](#which-homebrew)
   - [Company-managed Macs](#company-managed-macs)
@@ -38,6 +39,44 @@ The wizard prompts for a distro and a username. These flags skip the prompts or 
 The flags combine: `-SkipDotfiles -SkipNeovim -SkipGhostty` is the bare minimum.
 
 The released dfinstall is used only on `main`, which releases are cut from. Another branch's configs may need code no release has yet, so on any other branch (or with `-FromSource`) the bootstrap copies the clone into the distro and builds dfinstall from it with Go. It does the same when the apt repository cannot be reached. Set `DFINSTALL_APT_URL` in the distro to install from a mirror of the repository instead.
+
+## Native Windows
+
+`bootstrap/windows-setup.ps1` sets up the terminal on Windows itself, for PowerShell 7 in Windows Terminal. dfinstall does not run on Windows, so this script is the whole install. Everything goes into the current user's profile and nothing needs admin rights:
+
+| What | Where |
+|------|-------|
+| IosevkaTerm Nerd Font (pinned release, sha256-verified, the same four faces as Linux) and the vendored MesloLGS NF | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, registered under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` |
+| Oh My Posh (pinned release, sha256-verified) | `%LOCALAPPDATA%\dotfiles\bin\oh-my-posh.exe` |
+| A one-line profile that dot-sources `config\powershell\profile.ps1` from the checkout | `Documents\PowerShell\Microsoft.PowerShell_profile.ps1` |
+| A fragment that gives the PowerShell 7 profile the color scheme, font and opacity | `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\dotfiles\dotfiles.json` |
+
+```powershell
+git clone https://github.com/sresarehumantoo/dotfiles
+cd dotfiles
+powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1
+```
+
+`-WhatIf` shows what would change and changes nothing. Re-running is safe: anything already in place is reported as `ok` and left alone. After fonts are installed, close every Windows Terminal window; a running Terminal does not see new fonts.
+
+An existing PowerShell 7 profile is not overwritten. Move its contents to `profile.local.ps1` in the same directory, which the dotfiles profile loads last (the counterpart of `~/.zshrc.local`), then re-run; or pass `-Force`, which keeps the old file beside it as `Microsoft.PowerShell_profile.ps1.bak-<time>`. Windows PowerShell 5.1 has its own profile and is not touched.
+
+Because the profile is loaded from the checkout, `git pull` updates it. The fragment is a copy (Windows Terminal rewrites `settings.json` itself, and symlinks need Developer Mode), so after a pull that changes it, or one that bumps a pinned version, re-run the script.
+
+What the profile carries over from zsh:
+
+| zsh | PowerShell |
+|-----|------------|
+| Powerlevel10k | Oh My Posh with `config\powershell\prompt.omp.json`, the same two-line layout and colors |
+| zsh-autosuggestions, syntax highlighting | PSReadLine's inline history predictions and its own coloring |
+| `set -o vi`, `^A`/`^E`, block cursor per mode | PSReadLine vi mode with the same bindings and cursor shapes |
+| `HIST_IGNORE_ALL_DUPS`, unbounded history | `HistoryNoDuplicates`; PSReadLine caps history at 32767 entries |
+| `..`, `...`, `ll`, `la`, `q`, `vim` | The same names |
+| oh-my-zsh git aliases (`gst`, `gco`, `gp`, ...) | The same names. `gc`, `gcb`, `gl` and `gp` replace PowerShell's built-in aliases of those names; `gcm` stays `Get-Command` |
+
+The profile does nothing outside an interactive console, so `pwsh -Command`, scripts and ssh commands are unaffected.
+
+To remove it all, delete the four locations in the table, and the font values under the registry key.
 
 ## macOS
 
