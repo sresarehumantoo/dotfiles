@@ -42,6 +42,7 @@
             "{{ if gt (add .Staging.Added .Staging.Modified .Staging.Deleted .Working.Added .Working.Modified .Working.Deleted) 0 }}3{{ end }}"
           ],
           "options": {
+            "native_status": true,
             "resolve_rebase_target": false,
             "git_icon": " ",
             "github_icon": " ",
