@@ -69,7 +69,7 @@ What the profile carries over from zsh:
 
 | zsh | PowerShell |
 |-----|------------|
-| Powerlevel10k | Oh My Posh with `config\powershell\prompt.omp.json`: the same one-line layout, icons and colors. It is a port of `config/shell/p10k.zsh`, so a change to one belongs in the other |
+| Powerlevel10k | Oh My Posh with `config\powershell\prompt.omp.json`: the same one-line layout, icons, colors and git states, plus user@host when elevated or over SSH. p10k's tool-specific right-side segments (Python environments, cloud and Kubernetes contexts) are not ported. It is a port of `config/shell/p10k.zsh`, so a change to one belongs in the other |
 | zsh-autosuggestions, syntax highlighting | PSReadLine's inline history predictions and its own coloring |
 | `set -o vi`, `^A`/`^E`, block cursor per mode | PSReadLine vi mode with the same bindings and cursor shapes |
 | `HIST_IGNORE_ALL_DUPS`, unbounded history | `HistoryNoDuplicates`; PSReadLine caps history at 32767 entries |
