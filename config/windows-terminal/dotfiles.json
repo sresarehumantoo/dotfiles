@@ -1,0 +1,40 @@
+{
+  "profiles": [
+    {
+      "updates": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+      "colorScheme": "Dotfiles",
+      "font": {
+        "face": "IosevkaTerm Nerd Font, MesloLGS NF",
+        "features": { "ss04": 1 }
+      },
+      "opacity": 90,
+      "useAcrylic": false,
+      "cursorShape": "filledBox"
+    }
+  ],
+  "schemes": [
+    {
+      "name": "Dotfiles",
+      "background": "#222222",
+      "foreground": "#D0D0D0",
+      "cursorColor": "#D0D0D0",
+      "selectionBackground": "#576176",
+      "black": "#111317",
+      "red": "#F8747E",
+      "green": "#75AD47",
+      "yellow": "#D09214",
+      "blue": "#50A4E9",
+      "purple": "#CC83E3",
+      "cyan": "#00B298",
+      "white": "#ADB0BB",
+      "brightBlack": "#576176",
+      "brightRed": "#FAA5AB",
+      "brightGreen": "#A5CD84",
+      "brightYellow": "#EFBD58",
+      "brightBlue": "#8DC3F1",
+      "brightPurple": "#DEAEED",
+      "brightCyan": "#27FFDF",
+      "brightWhite": "#CACCD3"
+    }
+  ]
+}
