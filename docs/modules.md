@@ -52,7 +52,7 @@ Links `config/tealdeer/config.toml` to `$XDG_CONFIG_HOME/tealdeer/config.toml`, 
 
 Additional tooling:
 
-**CLI Utilities:** xclip, tree, fzf, ripgrep, fd-find, bat, jq, unzip, make, build-essential, tealdeer
+**CLI Utilities:** xclip, tree, fzf, ripgrep, fd-find, bat, eza (where the distro packages it; not bookworm), jq, unzip, make, build-essential, tealdeer
 
 **Python Tooling:** python3, pip3, python3-venv, pipx
 

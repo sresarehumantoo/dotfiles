@@ -227,6 +227,9 @@ func (ExtrasModule) Install(ctx context.Context) error {
 		{"rg", []string{"ripgrep"}},
 		{fdBin, []string{"fd-find"}},
 		{batBin, []string{"bat"}},
+		// Optional, so Status leaves it out: bookworm has no package, apt's
+		// preflight skips it there, and ll and la stay on ls.
+		{"eza", []string{"eza"}},
 		{"jq", []string{"jq"}},
 		{"unzip", []string{"unzip"}},
 		{"make", []string{"make"}},
