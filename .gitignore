@@ -9,7 +9,7 @@ Thumbs.db
 
 # Build output
 bin/
-powershell/
+/powershell/
 
 # AI assistants
 .claude/
