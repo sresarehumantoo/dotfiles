@@ -38,13 +38,10 @@ $ProgressPreference = 'SilentlyContinue'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
+# The faces are fetched one by one from the tag's source tree: the release's
+# IosevkaTerm.zip is 375 MB and holds the same files byte for byte. Only the
+# four canonical faces of the default (non-Mono, non-Propo) build, as on Linux.
 $NerdFontsTag = 'v3.4.0'
-$IosevkaZip = @{
-    Name   = 'IosevkaTerm.zip'
-    Sha256 = 'd4010247459253898a160fc494c6671f523788f8562f23f599cf881b2e3ac241'
-}
-# Only the four canonical faces of the default (non-Mono, non-Propo) build;
-# .claude/notes/fonts.md has why. Hashes are of the extracted files.
 $IosevkaFaces = @(
     @{ File = 'IosevkaTermNerdFont-Regular.ttf'; Name = 'IosevkaTerm NF (TrueType)'; Sha256 = 'd5116846a175ef4a988f61241dd3572d6a9dd3e09d4d168c67954b10783a7880' }
     @{ File = 'IosevkaTermNerdFont-Bold.ttf'; Name = 'IosevkaTerm NF Bold (TrueType)'; Sha256 = 'c45c75bd4d882f1392bdaed15069faacac07219f5f5fcfd2766e5da592678102' }
@@ -125,11 +122,11 @@ function Install-Fonts {
     $meslo = Join-Path $RepoRoot (Join-Path 'config\fonts' $MesloFace.File)
     if (Register-UserFont -Source $meslo -File $MesloFace.File -Name $MesloFace.Name) { $changed = $true }
 
-    $current = @($IosevkaFaces | Where-Object {
-            (Test-Sha256 (Join-Path $UserFontDir $_.File) $_.Sha256) -and
-            (Get-ItemProperty -Path $UserFontKey -Name $_.Name -ErrorAction Ignore).($_.Name) -eq (Join-Path $UserFontDir $_.File)
+    $missing = @($IosevkaFaces | Where-Object {
+            -not (Test-Sha256 (Join-Path $UserFontDir $_.File) $_.Sha256) -or
+            (Get-ItemProperty -Path $UserFontKey -Name $_.Name -ErrorAction Ignore).($_.Name) -ne (Join-Path $UserFontDir $_.File)
         })
-    if ($current.Count -eq $IosevkaFaces.Count) {
+    if ($missing.Count -eq 0) {
         Write-Step ok "IosevkaTerm Nerd Font $NerdFontsTag"
         return $changed
     }
@@ -137,23 +134,10 @@ function Install-Fonts {
 
     $tmp = New-TempDir
     try {
-        $zip = Join-Path $tmp $IosevkaZip.Name
-        Save-Verified "https://github.com/ryanoasis/nerd-fonts/releases/download/$NerdFontsTag/$($IosevkaZip.Name)" $IosevkaZip.Sha256 $zip
-
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
-        try {
-            foreach ($face in $IosevkaFaces) {
-                $entry = $archive.GetEntry($face.File)
-                if (-not $entry) { throw "$($face.File) is not in $($IosevkaZip.Name)" }
-                $out = Join-Path $tmp $face.File
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $out)
-                if (-not (Test-Sha256 $out $face.Sha256)) { throw "sha256 mismatch for $($face.File)" }
-            }
-        } finally {
-            $archive.Dispose()
+        foreach ($face in $missing) {
+            Save-Verified "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/$NerdFontsTag/patched-fonts/IosevkaTerm/$($face.File)" $face.Sha256 (Join-Path $tmp $face.File)
         }
-        foreach ($face in $IosevkaFaces) {
+        foreach ($face in $missing) {
             Register-UserFont -Source (Join-Path $tmp $face.File) -File $face.File -Name $face.Name -Confirm:$false | Out-Null
         }
     } finally {
