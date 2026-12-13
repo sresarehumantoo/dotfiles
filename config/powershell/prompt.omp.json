@@ -57,8 +57,7 @@
       ]
     },
     {
-      "type": "prompt",
-      "alignment": "right",
+      "type": "rprompt",
       "trailing_diamond": "",
       "segments": [
         {
