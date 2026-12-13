@@ -73,7 +73,7 @@ What the profile carries over from zsh:
 | `HIST_IGNORE_ALL_DUPS`, unbounded history | `HistoryNoDuplicates`; PSReadLine caps history at 32767 entries |
 | `..`, `...`, `q`, `vim` | The same names |
 | `ll`, `la` with eza's file icons | The same, through eza. It prints text, so pipe `Get-ChildItem` (`ls`, `dir`) when you want objects |
-| oh-my-zsh git aliases (`gst`, `gco`, `gp`, ...) | The same names. `gc`, `gcb`, `gl` and `gp` replace PowerShell's built-in aliases of those names; `gcm` stays `Get-Command` |
+| oh-my-zsh git aliases (`gst`, `gco`, `gd`, ...) | The same names, except `gc`, `gcb`, `gl` and `gp`: those stay PowerShell's built-in aliases (`Get-Content`, `Get-Clipboard`, `Get-Location`, `Get-ItemProperty`), which scripts rely on |
 
 The profile returns straight away unless someone is typing at the console, so `pwsh -Command`, scripts, ssh commands and piped input (`... | pwsh`) are unaffected.
 

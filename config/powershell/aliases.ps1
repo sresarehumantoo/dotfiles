@@ -15,28 +15,22 @@ if (Get-Command nvim -CommandType Application -ErrorAction Ignore) {
     Set-Alias vim nvim
 }
 
-# oh-my-zsh's git plugin names. gc, gcb, gl and gp are built-in aliases
-# (Get-Content, Get-Clipboard, Get-Location, Get-ItemProperty), which outrank
-# functions, so they go. gcm (Get-Command) stays.
-Remove-Item Alias:gc, Alias:gcb, Alias:gl, Alias:gp -Force -ErrorAction Ignore
-
+# oh-my-zsh's git plugin names, minus gc, gcb, gl and gp: those are built-in
+# aliases (Get-Content, Get-Clipboard, Get-Location, Get-ItemProperty), and a
+# script run from this session would get git instead.
 function g { git @args }
 function ga { git add @args }
 function gaa { git add --all @args }
 function gb { git branch @args }
 function gba { git branch --all @args }
-function gc { git commit --verbose @args }
 function gca { git commit --verbose --all @args }
-function gcb { git checkout -b @args }
 function gcmsg { git commit --message @args }
 function gco { git checkout @args }
 function gd { git diff @args }
 function gds { git diff --staged @args }
 function gf { git fetch @args }
-function gl { git pull @args }
 function glo { git log --oneline --decorate @args }
 function glog { git log --oneline --decorate --graph @args }
-function gp { git push @args }
 function grb { git rebase @args }
 function gst { git status @args }
 function gsta { git stash push @args }
