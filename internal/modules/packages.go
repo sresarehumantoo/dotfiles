@@ -246,14 +246,54 @@ func installPkg(ctx context.Context, pkgs ...string) error {
 // madison' which exits 0 either way; non-empty stdout means available.
 func filterAptAvailable(ctx context.Context, pkgs []string) (available, missing []string) {
 	for _, p := range pkgs {
-		out, err := runProbe(ctx, "apt-cache", "madison", p)
-		if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		if pkgAvailable(ctx, "apt-get", p) {
 			available = append(available, p)
 		} else {
 			missing = append(missing, p)
 		}
 	}
 	return available, missing
+}
+
+// pkgAvailable reports whether the package manager mgr (as detectPkgManager
+// names it) has a candidate for pkg, asking only what it can answer without
+// root. dnf reads the system cache (-C) rather than syncing a per-user one.
+func pkgAvailable(ctx context.Context, mgr, pkg string) bool {
+	var out []byte
+	var err error
+	switch mgr {
+	case "apt-get", "apt":
+		out, err = runProbe(ctx, "apt-cache", "madison", pkg)
+	case "dnf":
+		out, err = runProbe(ctx, "dnf", "-C", "-q", "repoquery", pkg)
+	case "pacman":
+		out, err = runProbe(ctx, "pacman", "-Si", pkg)
+	case "brew":
+		out, err = runProbe(ctx, "brew", "info", "--formula", pkg)
+	default:
+		return false
+	}
+	return err == nil && len(bytes.TrimSpace(out)) > 0
+}
+
+// installIfPackaged installs pkg when bin is missing and the package manager
+// has it, and otherwise skips it quietly: an optional package the distro does
+// not ship must not cost every re-run a sudo prompt, an apt update and a
+// warning, and on dnf it must not ride in a batch it would fail. Call it after
+// the required batch, whose apt update fills empty lists on a fresh system.
+func installIfPackaged(ctx context.Context, bin, pkg string) {
+	if _, err := exec.LookPath(bin); err == nil {
+		return
+	}
+	mgr, _ := detectPkgManager()
+	resolved := resolvePkg(mgr, pkg)
+	if resolved == "" || !pkgAvailable(ctx, mgr, resolved) {
+		core.Info("No %s package available; skipped", pkg)
+		return
+	}
+	if err := installPkg(ctx, pkg); err != nil {
+		core.Warn("%s: %v", pkg, err)
+	}
 }
 
 // ContainsSudoInvocation scans cmd args for sudo invocations, including
