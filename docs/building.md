@@ -129,7 +129,7 @@ Run `make` (or `make help`) to list every target.
 | `fmt-check` | `gofmt -s -l cmd internal tests` | Check formatting without modifying (same check as CI) |
 | `check-decoupling` | `scripts/check-decoupling.sh` | Fail if site-specific content leaked into tracked files |
 | `ci` | `fmt-check` + `lint` + `check-decoupling` + `build-all` + `test` + `test-race` | Run every check CI runs, locally |
-| `e2e` | `scripts/e2e/run.sh <scenario>` | End-to-end scenarios in Docker; `SCENARIO=sudo` runs one |
+| `e2e` | `scripts/e2e/run.sh <scenario>` | End-to-end scenarios in Docker; `SCENARIO=sudo` runs one, `BASE=debian:bookworm` changes the image |
 | `corplab` | `scripts/corplab/run.sh [scenario]` | Corporate-network scenarios (TLS inspection, Nexus) in Docker Compose; `SCENARIO=nexus` runs one |
 | `install` | `make build && bin/dfinstall install all` | Build and install everything |
 | `uninstall` | `make build && bin/dfinstall uninstall all` | Remove all managed symlinks |
@@ -264,7 +264,10 @@ The unit tests cannot see what needs a real system: sudo prompts, root-owned
 files, apt. `make e2e` runs each script in `scripts/e2e/scenarios/` against the
 working tree in a throwaway `debian:trixie` container (`scripts/e2e/Dockerfile`),
 with the repo mounted read-only. They install real packages, so expect several
-minutes each; CI does not run them.
+minutes each; CI does not run them. `BASE` picks another image for scenarios
+that do not name one: `BASE=debian:bookworm SCENARIO=sudo make e2e`. Each base
+gets its own image tag (`dfinstall-e2e:debian-bookworm`), so runs on different
+bases never replace each other's image.
 
 | Scenario | Checks |
 |----------|--------|
@@ -272,16 +275,23 @@ minutes each; CI does not run them.
 | `bootstrap` | `bootstrap/wsl-setup.sh` in the order `wsl-bootstrap.ps1` runs it: the temporary NOPASSWD drop-in, `install all` without a password, and its removal plus the expired fallback password at the end |
 | `bootstrap-packaged` | `wsl-setup.sh install-dotfiles main` with the `.deb` already installed: no clone, the store is the dotfiles content, no sudo prompt |
 | `deb-git` | The `.deb` recommends git rather than depending on it: upgrading from a package that depended on it, `apt-get autoremove` keeps a git that came in only as that dependency (a package with no git relation is the control) |
+| `bookworm` | `install extras` on Debian bookworm, which has no eza package: one prompt for the first run, then a re-run with no sudo prompt, no `apt update`, no "no installation candidate" warning for eza, and no eza installed |
 | `rootless` | `install extras` with a systemd user session. A user already in the `docker` group is left as they are, with no rootless packages; for anyone else Docker runs rootless with its own context, a re-run asks nothing, `sudo docker` still reaches the system daemon, and the user never joins the `docker` group |
 
 A scenario whose script contains the line `# e2e: systemd` runs in a privileged
 container with systemd as PID 1 instead, so `su -` opens a real login session
 with a user manager; `rootless` needs that.
 
+A scenario whose script contains the line `# e2e: base <image>` always runs on
+that image, whatever `BASE` says; `bookworm` is `# e2e: base debian:bookworm`,
+so a plain `make e2e` covers it.
+
 `scripts/e2e/session.exp` is the reusable part. It runs `label|command` steps in
 one shell on one pty, so sudo's per-terminal credential cache behaves as it does
 for a person, answers dfinstall's own questions with their defaults, and
 reports each step's prompt count and exit code for the scenario to assert on.
+Given a third argument, a directory, it also writes each step's terminal output
+to a file there named after the step's label.
 A new scenario is a script that writes a steps file and checks the results with
 `expect_step` and `check` from `scripts/e2e/lib.sh`.
 
