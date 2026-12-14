@@ -23,11 +23,26 @@
 # ignored), matched case-insensitively: $DECOUPLING_PATTERNS, or by default
 # ~/.config/dfinstall/decoupling-patterns. It is read when present; CI has none.
 #
+# --commits <rev-list args> checks commits instead of the tree: their messages,
+# author and committer, and every line they add. Before a push:
+#
+#     scripts/check-decoupling.sh --commits HEAD --not --remotes
+#
 # Escape hatch: a line carrying the marker  decoupling-ok:<reason>  is exempt.
 # Use it sparingly and say why.
 set -euo pipefail
 
 cd -- "$(git rev-parse --show-toplevel)"
+
+usage="usage: $0 [--commits <rev-list args>...]"
+mode=tree
+if [ "${1:-}" = --commits ] && [ "$#" -gt 1 ]; then
+    shift
+    mode=commits
+elif [ "$#" -gt 0 ]; then
+    echo "$usage" >&2
+    exit 2
+fi
 
 patterns_file=${DECOUPLING_PATTERNS:-${XDG_CONFIG_HOME:-$HOME/.config}/dfinstall/decoupling-patterns}
 private=
@@ -57,30 +72,75 @@ report() {
     fail=1
 }
 
-# Tracked files PLUS untracked-but-not-ignored ones, so this catches a leak
-# before it is committed rather than after. Excludes this script, which
-# necessarily names every pattern it looks for.
-mapfile -t files < <(
-    git ls-files -co --exclude-standard |
-        grep -vE '^scripts/check-decoupling\.sh$' || true
-)
-[ "${#files[@]}" -gt 0 ] || {
-    echo "no tracked files found -- refusing to pass vacuously" >&2
-    exit 2
+if [ "$mode" = tree ]; then
+    what="tracked files"
+    # Tracked files PLUS untracked-but-not-ignored ones, so this catches a leak
+    # before it is committed rather than after. Excludes this script, which
+    # necessarily names every pattern it looks for.
+    mapfile -t files < <(
+        git ls-files -co --exclude-standard |
+            grep -vE '^scripts/check-decoupling\.sh$' || true
+    )
+    [ "${#files[@]}" -gt 0 ] || {
+        echo "no tracked files found -- refusing to pass vacuously" >&2
+        exit 2
+    }
+    echo "Checking ${#files[@]} tracked files for site coupling..."
+else
+    what="commits"
+    count=$(git rev-list --count "$@")
+    [ "$count" -gt 0 ] || {
+        echo "OK: no commits to check."
+        exit 0
+    }
+    text=$(mktemp)
+    where=$(mktemp)
+    trap 'rm -f -- "$text" "$where"' EXIT
+    # $text holds each line to check and $where, line for line, the commit and
+    # source it came from, so ^ and $ in a pattern anchor to the line itself.
+    {
+        git log --no-color --format='%x01%h%n%an <%ae>%n%cn <%ce>%n%B' "$@"
+        git log --no-color --no-ext-diff -p --format='%x02%h' "$@" -- \
+            . ':(exclude)scripts/check-decoupling.sh'
+    } | awk -v text="$text" -v where="$where" '
+        index($0, "\001") == 1 { sha = substr($0, 2); n = 0; patch = 0; next }
+        index($0, "\002") == 1 { sha = substr($0, 2); patch = 1; hunk = 0; next }
+        patch && /^diff --git / { hunk = 0; next }
+        patch && !hunk && /^\+\+\+ / { file = substr($0, 7); next }
+        patch && /^@@ / { hunk = 1; next }
+        patch && !(hunk && /^\+/) { next }
+        patch { print substr($0, 2) > text; print sha " " file > where; next }
+        {
+            n++
+            print > text
+            print sha " " (n == 1 ? "author" : n == 2 ? "committer" : "message") > where
+        }'
+    echo "Checking $count commits for site coupling..."
+fi
+
+search() {
+    local pattern="$1"
+    shift
+    if [ "$mode" = tree ]; then
+        grep -nIE --with-filename "$@" "$pattern" -- "${files[@]}"
+    else
+        # -a, not -I: one undecodable line would make grep skip the whole file.
+        grep -naE "$@" "$pattern" -- "$text" |
+            awk 'NR == FNR { at[NR] = $0; next }
+                { n = $0; sub(/:.*/, "", n); sub(/^[0-9]+:/, ""); print at[n] ": " $0 }' "$where" -
+    fi
 }
 
 scan() {
     local label="$1" pattern="$2"
     shift 2
     local hits
-    hits=$(grep -nIE --with-filename "$@" "$pattern" -- "${files[@]}" 2>/dev/null |
+    hits=$(search "$pattern" "$@" 2>/dev/null |
         grep -v 'decoupling-ok:' || true)
     if [ -n "$hits" ]; then
         report "$label" "$hits"
     fi
 }
-
-echo "Checking ${#files[@]} tracked files for site coupling..."
 
 # A full dotted quad, so version strings like "sway 1.10.1" do not match.
 scan "RFC1918 address" \
@@ -104,9 +164,13 @@ if [ -n "$private" ]; then
 fi
 
 if [ "$fail" -ne 0 ]; then
-    cat <<'EOF'
+    printf '\nFAIL: site-coupled content found in %s.\n' "$what"
+    [ "$mode" = tree ] || cat <<'EOF'
 
-FAIL: site-coupled content found in tracked files.
+Rewrite those commits before they are pushed: reword the message, reset the
+author, or take the line out of the commit that added it.
+EOF
+    cat <<'EOF'
 
 Move it to the matching local-override file (see the header of this script),
 and version it in the internal companion repo instead. If a hit is a false
@@ -119,4 +183,4 @@ EOF
     exit 1
 fi
 
-echo "OK: no site coupling in tracked files."
+echo "OK: no site coupling in $what."
