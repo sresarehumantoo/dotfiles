@@ -293,6 +293,7 @@ func TestAptKeyringUsable(t *testing.T) {
 		{"two certificates", concat(readFixture(t, "other.asc"), repo), true},
 		{"expired", readFixture(t, "expired.asc"), false},
 		{"revoked", readFixture(t, "revoked.asc"), false},
+		{"expired, then a direct-key signature without expiry", readFixture(t, "expired-direct.asc"), false},
 		{"expired beside a live one", concat(readFixture(t, "expired.asc"), repo), true},
 		{"empty", nil, false},
 		{"garbage", []byte("this is not a key\n"), false},
@@ -341,6 +342,7 @@ func TestParseCertificates(t *testing.T) {
 		{"other.asc", "DEC9E4C5F0F98B765977FC9756081F7F1982371C", time.Time{}, false},
 		{"expired.asc", "0441FC1E99290A335F158F6F4741099D611BBE8E", time.Unix(1577923200, 0), false},
 		{"revoked.asc", "5CDEA87B02C08D3246686CF4DDCE746576FDC26C", time.Time{}, true},
+		{"expired-direct.asc", "0AAC428DA74B05DD504AB873E2DF6DF5D07A84F3", time.Unix(1609372800, 0), false},
 	}
 	for _, tt := range tests {
 		certs, err := parseCertificates(readFixture(t, tt.fixture))

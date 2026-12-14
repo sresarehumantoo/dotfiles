@@ -64,7 +64,7 @@ func parseCertificates(data []byte) ([]certificate, error) {
 	var cur *certState
 	onPrimary := false
 	flush := func() {
-		if cur != nil && cur.selfSigned {
+		if cur != nil && (cur.direct.seen || cur.binding.seen) {
 			certs = append(certs, cur.certificate())
 		}
 		cur = nil
@@ -89,17 +89,30 @@ func parseCertificates(data []byte) ([]certificate, error) {
 	return certs, nil
 }
 
-// certState accumulates the self-signatures on one primary key. The newest
-// certification or direct-key self-signature is the one in force, and its
-// key-expiration subpacket (or the lack of one) sets the expiry.
+// certState accumulates the self-signatures on one primary key. As in gpg, a
+// nonzero expiry on the newest direct-key signature wins, and otherwise the
+// newest user ID binding sets it: archive keys commonly add direct-key
+// signatures later that carry only a revocation key and say nothing about
+// expiry.
 type certState struct {
-	fpr        []byte
-	keyID      []byte
-	created    time.Time
-	selfSigned bool
-	sigTime    time.Time
-	expiresIn  uint32
-	revoked    bool
+	fpr     []byte
+	keyID   []byte
+	created time.Time
+	direct  selfSig
+	binding selfSig
+	revoked bool
+}
+
+type selfSig struct {
+	seen      bool
+	created   time.Time
+	expiresIn uint32
+}
+
+func (s *selfSig) update(sig signature) {
+	if !s.seen || !sig.created.Before(s.created) {
+		*s = selfSig{seen: true, created: sig.created, expiresIn: sig.keyExpires}
+	}
 }
 
 func newCertState(body []byte) *certState {
@@ -141,8 +154,12 @@ func (c *certState) certificate() certificate {
 		fingerprint: strings.ToUpper(hex.EncodeToString(c.fpr)),
 		revoked:     c.revoked,
 	}
-	if c.expiresIn != 0 {
-		cert.expires = c.created.Add(time.Duration(c.expiresIn) * time.Second)
+	expiresIn := c.direct.expiresIn
+	if expiresIn == 0 {
+		expiresIn = c.binding.expiresIn
+	}
+	if expiresIn != 0 {
+		cert.expires = c.created.Add(time.Duration(expiresIn) * time.Second)
 	}
 	return cert
 }
@@ -155,12 +172,10 @@ func (c *certState) addSignature(body []byte) {
 	switch {
 	case sig.sigType == 0x20:
 		c.revoked = true
-	case sig.sigType >= 0x10 && sig.sigType <= 0x13, sig.sigType == 0x1f:
-		if !c.selfSigned || !sig.created.Before(c.sigTime) {
-			c.selfSigned = true
-			c.sigTime = sig.created
-			c.expiresIn = sig.keyExpires
-		}
+	case sig.sigType == 0x1f:
+		c.direct.update(sig)
+	case sig.sigType >= 0x10 && sig.sigType <= 0x13:
+		c.binding.update(sig)
 	}
 }
 
