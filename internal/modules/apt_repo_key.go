@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -262,40 +261,25 @@ func parsePrimaryFingerprints(colons string) []string {
 // aptKeyringUsable reports whether a keyring exists, parses, and holds at
 // least one certificate that is neither expired nor revoked.
 //
-// Offline by design so it costs nothing in a status check. Note what it does
+// Offline and tool-free by design, so it costs nothing in a status check and
+// answers the same with gpg, with only sqv, or with neither. Note what it does
 // NOT catch: a key rotation leaves a perfectly valid, unexpired certificate on
 // disk that simply is not the one signing the repo any more. Only the
 // converge-time probe in ensureAptRepoKey sees that.
 func aptKeyringUsable(keyPath string) bool {
-	if _, err := os.Stat(keyPath); err != nil {
-		return false
-	}
-	out, err := exec.Command("gpg", "--show-keys", "--with-colons", keyPath).Output()
+	data, err := os.ReadFile(keyPath)
 	if err != nil {
 		return false
 	}
-	return hasLiveCertificate(string(out), time.Now())
-}
-
-// hasLiveCertificate reports whether gpg colon output describes at least one
-// primary key that is usable at the given time.
-func hasLiveCertificate(colons string, now time.Time) bool {
-	for _, line := range strings.Split(colons, "\n") {
-		fields := strings.Split(line, ":")
-		if fields[0] != "pub" || len(fields) < 7 {
-			continue
+	certs, err := parseCertificates(data)
+	if err != nil {
+		return false
+	}
+	now := time.Now()
+	for _, c := range certs {
+		if c.live(now) {
+			return true
 		}
-		switch fields[1] {
-		case "e", "r", "i", "d": // expired, revoked, invalid, disabled
-			continue
-		}
-		if exp := fields[6]; exp != "" {
-			secs, err := strconv.ParseInt(exp, 10, 64)
-			if err != nil || !time.Unix(secs, 0).After(now) {
-				continue
-			}
-		}
-		return true
 	}
 	return false
 }
