@@ -1,6 +1,10 @@
 package modules
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -204,5 +208,138 @@ func TestIsArmoredKey(t *testing.T) {
 	}
 	if isArmoredKey([]byte{0x99, 0x01, 0x0d, 0x04}) {
 		t.Error("binary keyring detected as armored")
+	}
+}
+
+// onlyCommands points PATH at a scratch directory holding just the named
+// commands, so a test decides which signature verifiers exist.
+func onlyCommands(t *testing.T, cmds ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, c := range cmds {
+		p, err := exec.LookPath(c)
+		if err != nil {
+			t.Skipf("%s not installed", c)
+		}
+		if err := os.Symlink(p, filepath.Join(dir, c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+}
+
+// aptKeyFixtureRepo lays testdata/apt-repo-key out as a file:// repo whose
+// trixie InRelease is signed by repo.asc and not by other.asc.
+func aptKeyFixtureRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	data, err := os.ReadFile(filepath.Join("testdata", "apt-repo-key", "InRelease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dists := filepath.Join(dir, "dists", "trixie")
+	if err := os.MkdirAll(dists, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dists, "InRelease"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "deb file://" + dir + " trixie main"
+}
+
+// Debian's apt has depended on sqv instead of gpgv since trixie, so a minimal
+// trixie box has no gpgv. Lacking a verifier is no evidence about the key and
+// must not be reported as a key that fails to verify.
+func TestEnsureAptRepoKeyVerifiers(t *testing.T) {
+	tests := []struct {
+		name string
+		cmds []string
+		key  string
+	}{
+		{"good key, no verifier", []string{"curl"}, "repo.asc"},
+		{"stale key, no verifier", []string{"curl"}, "other.asc"},
+		{"good key, gpgv", []string{"curl", "gpgv", "gpg"}, "repo.asc"},
+		{"good key, sqv", []string{"curl", "sqv"}, "repo.asc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repoLine := aptKeyFixtureRepo(t)
+			keyURL, err := filepath.Abs(filepath.Join("testdata", "apt-repo-key", "repo.asc"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			keyPath, err := filepath.Abs(filepath.Join("testdata", "apt-repo-key", tt.key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			onlyCommands(t, tt.cmds...)
+
+			changed, err := ensureAptRepoKey(context.Background(), "Test", "file://"+keyURL, keyPath, repoLine)
+			if err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+			if changed {
+				t.Error("reported the keyring as changed")
+			}
+		})
+	}
+}
+
+func TestInReleaseVerifier(t *testing.T) {
+	fixture := func(name string) string {
+		p, err := filepath.Abs(filepath.Join("testdata", "apt-repo-key", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	inRelease := fixture("InRelease")
+
+	for _, tool := range []struct {
+		name string
+		cmds []string
+	}{
+		{"gpgv", []string{"gpgv", "gpg"}},
+		{"sqv", []string{"sqv"}},
+	} {
+		t.Run(tool.name, func(t *testing.T) {
+			merged := filepath.Join(t.TempDir(), "merged.asc")
+			var data []byte
+			for _, k := range []string{"other.asc", "repo.asc"} {
+				b, err := os.ReadFile(fixture(k))
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = append(data, b...)
+			}
+			if err := os.WriteFile(merged, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			onlyCommands(t, tool.cmds...)
+			verify, err := inReleaseVerifier()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			for _, tt := range []struct {
+				key  string
+				want bool
+			}{
+				{fixture("repo.asc"), true},
+				{fixture("other.asc"), false},
+				{merged, true},
+				{filepath.Join(t.TempDir(), "absent.asc"), false},
+			} {
+				if got := verify(ctx, tt.key, inRelease); got != tt.want {
+					t.Errorf("%s: got %v, want %v", filepath.Base(tt.key), got, tt.want)
+				}
+			}
+		})
+	}
+
+	onlyCommands(t)
+	if _, err := inReleaseVerifier(); err == nil {
+		t.Error("no verifier installed, but inReleaseVerifier found one")
 	}
 }
