@@ -137,6 +137,8 @@ Run `make` (or `make help`) to list every target.
 | `uninstall-mcp` | `claude mcp remove dfinstall` | Unregister the MCP server dfinstall 2.x shipped from Claude Code |
 | `clean` | `rm -rf bin/` | Remove build artifacts |
 
+`check-decoupling` also reads extra patterns, one extended regex per line, from `$DECOUPLING_PATTERNS` or `~/.config/dfinstall/decoupling-patterns` when that file exists, for identifiers that cannot be listed in a public script. CI has no such file. `scripts/check-decoupling.sh --commits HEAD --not --remotes` applies the same checks to commits not yet pushed: their messages, author and committer, and the lines they add, which suits a `pre-push` hook.
+
 ## Development Workflow
 
 ```bash
