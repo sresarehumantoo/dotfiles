@@ -57,6 +57,8 @@ cd dotfiles
 powershell -ExecutionPolicy Bypass -File .\bootstrap\windows-setup.ps1
 ```
 
+Without git, a zip of the repository works too, but unblock it after extracting if a browser downloaded it. Windows marks browser downloads as coming from the internet, and PowerShell 7's default execution policy (RemoteSigned) then refuses to load the unsigned profile from that folder, so every new shell starts with an error. `Get-ChildItem -Recurse .\dotfiles | Unblock-File` clears the mark. A git clone is never marked.
+
 `-WhatIf` shows what would change and changes nothing. Re-running is safe: anything already in place is reported as `ok` and left alone. After fonts are installed, close every Windows Terminal window; a running Terminal does not see new fonts.
 
 Windows Terminal opens Windows PowerShell 5.1 by default, and a fragment cannot change that. Set it once by hand: in Terminal's Settings, under Startup, pick PowerShell (not Windows PowerShell) as the Default profile and save. Until then none of this shows unless you open a PowerShell tab from the new-tab menu. PowerShell 7 itself is not installed by the script (`winget install Microsoft.PowerShell` installs it).
