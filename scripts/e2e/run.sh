@@ -14,6 +14,8 @@ Scenarios:
 $(for s in "$here"/scenarios/*.sh; do printf '  %s\n' "$(basename "$s" .sh)"; done)
 
 Each scenario prints PASS/FAIL per check and exits non-zero on any failure.
+The container is debian:trixie, or BASE (e.g. BASE=debian:bookworm) when set;
+a scenario with a "# e2e: base <image>" line always runs on that image.
 Requires docker. Takes several minutes: scenarios install real packages.
 EOF
 }
@@ -49,14 +51,17 @@ if grep -qx '# e2e: packages' "$here/scenarios/$scenario.sh"; then
     chmod -R a+rX "$work/pkg"
 fi
 
-echo "Building image..."
-docker build -q -t dfinstall-e2e "$here" >/dev/null
+base="$(sed -n 's/^# e2e: base //p' "$here/scenarios/$scenario.sh")"
+base="${base:-${BASE:-debian:trixie}}"
+image="dfinstall-e2e:${base//[^A-Za-z0-9_.-]/-}"
+echo "Building image $image..."
+docker build -q --build-arg BASE="$base" -t "$image" "$here" >/dev/null
 
 script="/src/scripts/e2e/scenarios/$scenario.sh"
 mounts=(-v "$repo:/src:ro" -v "$work:/e2e:ro")
 
 if ! grep -qx '# e2e: systemd' "$here/scenarios/$scenario.sh"; then
-    docker run --rm "${mounts[@]}" dfinstall-e2e bash "$script"
+    docker run --rm "${mounts[@]}" "$image" bash "$script"
     exit
 fi
 
@@ -65,7 +70,7 @@ fi
 # container's own overlayfs.
 cid="$(docker run -d --privileged --cgroupns=private \
     -v /home -v /var/lib/docker -v /var/lib/containerd \
-    "${mounts[@]}" dfinstall-e2e /sbin/init)"
+    "${mounts[@]}" "$image" /sbin/init)"
 trap 'docker rm -f -v "$cid" >/dev/null; rm -rf "$work"' EXIT
 for _ in $(seq 60); do
     case "$(docker exec "$cid" systemctl is-system-running --wait 2>/dev/null)" in

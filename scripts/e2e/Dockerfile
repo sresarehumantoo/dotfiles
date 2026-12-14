@@ -1,8 +1,10 @@
-# A plain trixie box for scripts/e2e. "tester" can sudo but must type a
-# password, so a scenario can count every prompt dfinstall causes.
+# A plain Debian box for scripts/e2e, trixie unless run.sh passes another
+# BASE. "tester" can sudo but must type a password, so a scenario can count
+# every prompt dfinstall causes.
 # systemd is only PID 1 for scenarios marked "# e2e: systemd"; the others run
 # bash directly, so it is inert there.
-FROM debian:trixie
+ARG BASE=debian:trixie
+FROM ${BASE}
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends sudo expect git curl ca-certificates gnupg zsh \
