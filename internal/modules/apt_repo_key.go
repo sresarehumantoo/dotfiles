@@ -3,9 +3,11 @@ package modules
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +46,12 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 	ctx, cancel := context.WithTimeout(ctx, keyProbeTimeout)
 	defer cancel()
 
+	verify, err := inReleaseVerifier()
+	if err != nil {
+		core.Debug("skipping %s key check: %v", name, err)
+		return false, nil
+	}
+
 	inReleaseURL, err := aptInReleaseURL(repoContent)
 	if err != nil {
 		// Not fatal: an unparseable repo line means only that this check
@@ -61,7 +69,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 	}
 	defer cleanup()
 
-	if gpgvVerify(ctx, keyPath, inRelease) {
+	if verify(ctx, keyPath, inRelease) {
 		return false, nil
 	}
 
@@ -77,7 +85,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 	// fetched key does not verify the index either, this is not a rotation,
 	// and overwriting the keyring would destroy evidence while fixing
 	// nothing.
-	if !gpgvVerify(ctx, newKey, inRelease) {
+	if !verify(ctx, newKey, inRelease) {
 		return false, fmt.Errorf("%s: key from %s does not verify %s either, leaving keyring alone",
 			name, keyURL, inReleaseURL)
 	}
@@ -134,6 +142,44 @@ func mergeKeyrings(ctx context.Context, keyPath, newKeyPath string) ([]byte, err
 
 	merged := append(bytes.TrimRight(existing, "\n"), '\n')
 	return append(merged, newKey...), nil
+}
+
+// inReleaseVerifier picks a tool that can check an InRelease signature.
+// gpgv is what apt used before Debian trixie. From trixie on, apt depends on
+// sqv and gnupg only recommends gpgv, so a minimal trixie box has no gpgv.
+// With neither tool the check cannot run, which says nothing about the key:
+// reporting it as a key that no longer verifies would print a false warning
+// on every converge.
+func inReleaseVerifier() (func(ctx context.Context, keyPath, signedFile string) bool, error) {
+	_, gpgvErr := exec.LookPath("gpgv")
+	_, gpgErr := exec.LookPath("gpg")
+	if gpgvErr == nil && gpgErr == nil {
+		return gpgvVerify, nil
+	}
+	if _, err := exec.LookPath("sqv"); err == nil {
+		return sqvVerify, nil
+	}
+	return nil, errors.New("neither gpgv with gpg nor sqv is installed")
+}
+
+// sqvVerify reports whether signedFile carries a good signature from some
+// certificate in the keyring at keyPath. sqv reads armored and
+// multi-certificate keyrings directly.
+func sqvVerify(ctx context.Context, keyPath, signedFile string) bool {
+	if _, err := os.Stat(keyPath); err != nil {
+		return false
+	}
+	// --output is mandatory with --cleartext, sqv refuses to overwrite it, and
+	// "-" names a file rather than stdout, so it gets a path nothing holds yet.
+	dir, err := os.MkdirTemp("", "dfinstall-sqv-*")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+
+	_, err = runProbe(ctx, "sqv", "--keyring", keyPath, "--cleartext",
+		"--output", filepath.Join(dir, "verified"), signedFile)
+	return err == nil
 }
 
 // gpgvVerify reports whether signedFile carries a good signature from some
