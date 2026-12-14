@@ -18,11 +18,36 @@
 # it from HEAD does not unpublish it -- so the value now is preventing the next
 # one, which is exactly what a CI gate does and what a history rewrite does not.
 #
+# Identifiers that cannot be listed here without publishing them go in a file
+# outside the repo, one extended regex per line (blank lines and # comments
+# ignored), matched case-insensitively: $DECOUPLING_PATTERNS, or by default
+# ~/.config/dfinstall/decoupling-patterns. It is read when present; CI has none.
+#
 # Escape hatch: a line carrying the marker  decoupling-ok:<reason>  is exempt.
 # Use it sparingly and say why.
 set -euo pipefail
 
 cd -- "$(git rev-parse --show-toplevel)"
+
+patterns_file=${DECOUPLING_PATTERNS:-${XDG_CONFIG_HOME:-$HOME/.config}/dfinstall/decoupling-patterns}
+private=
+if [ -n "${DECOUPLING_PATTERNS:-}" ] || [ -e "$patterns_file" ]; then
+    [ -r "$patterns_file" ] || {
+        echo "cannot read patterns file $patterns_file" >&2
+        exit 2
+    }
+    mapfile -t lines < <(grep -vE '^[[:space:]]*(#|$)' -- "$patterns_file" || true)
+    if [ "${#lines[@]}" -gt 0 ]; then
+        private=$(printf '(%s)|' "${lines[@]}")
+        private=${private%|}
+        rc=0
+        grep -E -- "$private" /dev/null 2>/dev/null || rc=$?
+        [ "$rc" -eq 1 ] || {
+            echo "invalid pattern in $patterns_file" >&2
+            exit 2
+        }
+    fi
+fi
 
 fail=0
 report() {
@@ -46,8 +71,9 @@ mapfile -t files < <(
 
 scan() {
     local label="$1" pattern="$2"
+    shift 2
     local hits
-    hits=$(grep -nIE --with-filename "$pattern" -- "${files[@]}" 2>/dev/null |
+    hits=$(grep -nIE --with-filename "$@" "$pattern" -- "${files[@]}" 2>/dev/null |
         grep -v 'decoupling-ok:' || true)
     if [ -n "$hits" ]; then
         report "$label" "$hits"
@@ -72,6 +98,10 @@ scan "Vault path or secret reference" \
 
 scan "credential material" \
     '(BEGIN (OPENSSH|RSA|EC|DSA|PGP) PRIVATE KEY|glpat-[A-Za-z0-9_-]{20}|ghp_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16})'
+
+if [ -n "$private" ]; then
+    scan "pattern from $patterns_file" "$private" -i
+fi
 
 if [ "$fail" -ne 0 ]; then
     cat <<'EOF'
