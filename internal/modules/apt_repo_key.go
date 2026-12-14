@@ -89,7 +89,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 			name, keyURL, inReleaseURL)
 	}
 
-	merged, err := mergeKeyrings(ctx, keyPath, newKey)
+	merged, err := mergeKeyrings(keyPath, newKey)
 	if err != nil {
 		return false, fmt.Errorf("merging %s keyring: %w", name, err)
 	}
@@ -111,7 +111,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 //
 // Binary keyrings are replaced outright: armored and binary packets cannot be
 // concatenated into a file that parses.
-func mergeKeyrings(ctx context.Context, keyPath, newKeyPath string) ([]byte, error) {
+func mergeKeyrings(keyPath, newKeyPath string) ([]byte, error) {
 	newKey, err := os.ReadFile(newKeyPath)
 	if err != nil {
 		return nil, err
@@ -127,11 +127,11 @@ func mergeKeyrings(ctx context.Context, keyPath, newKeyPath string) ([]byte, err
 
 	// If the upstream key is already present, appending it again would just
 	// grow the file on every converge.
-	have, err := keyFingerprints(ctx, keyPath)
+	have, err := keyFingerprints(existing)
 	if err != nil {
 		return newKey, nil
 	}
-	incoming, err := keyFingerprints(ctx, newKeyPath)
+	incoming, err := keyFingerprints(newKey)
 	if err != nil {
 		return newKey, nil
 	}
@@ -226,36 +226,17 @@ func dearmorTemp(ctx context.Context, keyPath string) (string, func(), error) {
 	return writeTemp("dfinstall-keyring-*.gpg", data)
 }
 
-// keyFingerprints returns the primary-key fingerprints in a key file.
-func keyFingerprints(ctx context.Context, keyPath string) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "gpg", "--show-keys", "--with-colons", keyPath).Output()
+// keyFingerprints returns the primary-key fingerprints in a keyring.
+func keyFingerprints(keyring []byte) ([]string, error) {
+	certs, err := parseCertificates(keyring)
 	if err != nil {
-		return nil, fmt.Errorf("reading keys from %s: %w", keyPath, err)
+		return nil, err
 	}
-	return parsePrimaryFingerprints(string(out)), nil
-}
-
-// parsePrimaryFingerprints pulls primary-key fingerprints out of gpg's
-// colon-delimited output. A "fpr" record describes whichever "pub" or "sub"
-// record preceded it, and only the primaries are wanted here.
-func parsePrimaryFingerprints(colons string) []string {
-	var fprs []string
-	primary := false
-	for _, line := range strings.Split(colons, "\n") {
-		fields := strings.Split(line, ":")
-		switch fields[0] {
-		case "pub":
-			primary = true
-		case "sub":
-			primary = false
-		case "fpr":
-			if primary && len(fields) > 9 && fields[9] != "" {
-				fprs = append(fprs, fields[9])
-				primary = false
-			}
-		}
+	fprs := make([]string, len(certs))
+	for i, c := range certs {
+		fprs[i] = c.fingerprint
 	}
-	return fprs
+	return fprs, nil
 }
 
 // aptKeyringUsable reports whether a keyring exists, parses, and holds at

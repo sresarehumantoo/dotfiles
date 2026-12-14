@@ -126,7 +126,7 @@ func TestLiveMergedKeyringVerifies(t *testing.T) {
 		t.Fatal("stand-in key unexpectedly verifies the repo; test is meaningless")
 	}
 
-	merged, err := mergeKeyrings(ctx, superseded, current)
+	merged, err := mergeKeyrings(superseded, current)
 	if err != nil {
 		t.Fatalf("merging keyrings: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestLiveMergedKeyringVerifies(t *testing.T) {
 	}
 
 	// Merging the same key twice must not keep growing the file.
-	again, err := mergeKeyrings(ctx, mergedPath, current)
+	again, err := mergeKeyrings(mergedPath, current)
 	if err != nil {
 		t.Fatalf("second merge: %v", err)
 	}
