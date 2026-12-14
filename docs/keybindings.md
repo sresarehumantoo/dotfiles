@@ -396,8 +396,8 @@ Cursor changes to steady block in normal mode, blinking block in insert mode.
 |-------|---------|
 | `..` | `cd ..` |
 | `...` | `cd ../..` |
-| `ll` | `ls -lAh` |
-| `la` | `ls -A` |
+| `ll` | `eza -la --icons=auto`, or `ls -lAh` without eza |
+| `la` | `eza -a --icons=auto`, or `ls -A` without eza |
 | `q` | `exit` |
 
 ### Editors

@@ -1,0 +1,122 @@
+name: Windows
+
+# GitHub's Windows runners are throwaway, so bootstrap/windows-setup.ps1 runs
+# for real: fonts, registry, Oh My Posh, profile and Terminal fragment. Both
+# shells, since a fresh Windows only has Windows PowerShell 5.1.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bootstrap/windows-setup.ps1'
+      - 'config/powershell/**'
+      - 'config/windows-terminal/**'
+      - 'config/fonts/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'bootstrap/windows-setup.ps1'
+      - 'config/powershell/**'
+      - 'config/windows-terminal/**'
+      - 'config/fonts/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    name: windows-setup.ps1 (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: '-WhatIf writes nothing'
+        run: |
+          $out = .\bootstrap\windows-setup.ps1 -WhatIf 6>&1 | Out-String
+          $out
+          if ($out -match '(?m)^changed') { throw '-WhatIf reported a change' }
+          $written = @(
+            (Join-Path $env:LOCALAPPDATA 'dotfiles'),
+            (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\dotfiles'),
+            (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts\MesloLGS NF Regular.ttf'),
+            (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts\IosevkaTermNerdFont-Regular.ttf'),
+            (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1')
+          ) | Where-Object { Test-Path -LiteralPath $_ }
+          if ($written) { throw "-WhatIf wrote $written" }
+          $key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+          if ((Get-ItemProperty -Path $key -ErrorAction Ignore).'MesloLGS NF Regular (TrueType)') { throw '-WhatIf registered a font' }
+
+      - name: First run installs
+        run: |
+          $out = .\bootstrap\windows-setup.ps1 6>&1 | Out-String
+          $out
+          if ($out -notmatch '(?m)^changed') { throw 'first run changed nothing' }
+
+      - name: Second run changes nothing
+        run: |
+          $out = .\bootstrap\windows-setup.ps1 6>&1 | Out-String
+          $out
+          if ($out -match '(?m)^changed') { throw 'second run was not a no-op' }
+
+      - name: Installed pieces work
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+          foreach ($name in 'IosevkaTerm NF (TrueType)', 'IosevkaTerm NF Bold Italic (TrueType)', 'MesloLGS NF Regular (TrueType)') {
+            $path = (Get-ItemProperty -Path $key -Name $name).$name
+            if (-not (Test-Path -LiteralPath $path)) { throw "$name is not installed at $path" }
+          }
+
+          & (Join-Path $env:LOCALAPPDATA 'dotfiles\bin\eza.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'eza did not run' }
+
+          $omp = Join-Path $env:LOCALAPPDATA 'dotfiles\bin\oh-my-posh.exe'
+          $prompt = & $omp print primary --config config\powershell\prompt.omp.json --shell pwsh
+          if ($LASTEXITCODE -ne 0 -or -not $prompt) { throw 'oh-my-posh could not render the theme' }
+
+          Get-Content -Raw (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\dotfiles\dotfiles.json') | ConvertFrom-Json | Out-Null
+
+          $profilePath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
+          $stub = Get-Content -Raw $profilePath
+          if ($stub -notmatch [regex]::Escape((Resolve-Path config\powershell\profile.ps1).Path)) { throw "unexpected profile: $stub" }
+
+      - name: An existing profile is kept without -Force
+        run: |
+          $profilePath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
+          $stub = Get-Content -Raw $profilePath
+          Set-Content -Path $profilePath -Value '# not ours'
+
+          $out = .\bootstrap\windows-setup.ps1 6>&1 | Out-String
+          $out
+          if ($out -notmatch '(?m)^skipped\s+profile') { throw 'a foreign profile was not reported' }
+          if ((Get-Content -Raw $profilePath).Trim() -ne '# not ours') { throw 'a foreign profile was overwritten without -Force' }
+
+          $out = .\bootstrap\windows-setup.ps1 -Force 6>&1 | Out-String
+          $out
+          if ((Get-Content -Raw $profilePath) -ne $stub) { throw '-Force did not write the stub' }
+          $backup = @(Get-ChildItem -Path (Split-Path $profilePath) -Filter 'Microsoft.PowerShell_profile.ps1.bak-*')
+          if ($backup.Count -ne 1 -or (Get-Content -Raw $backup[0].FullName).Trim() -ne '# not ours') { throw '-Force did not keep the old profile' }
+
+      - name: A stub from a moved checkout is rewritten
+        run: |
+          $profilePath = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
+          $stub = Get-Content -Raw $profilePath
+          Set-Content -Path $profilePath -Value ". 'C:\old\dotfiles\config\powershell\profile.ps1'"
+
+          $out = .\bootstrap\windows-setup.ps1 6>&1 | Out-String
+          $out
+          if ($out -notmatch '(?m)^changed\s+profile') { throw 'the old stub was not rewritten' }
+          if ((Get-Content -Raw $profilePath) -ne $stub) { throw 'the old stub was not pointed at this checkout' }

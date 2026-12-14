@@ -94,3 +94,38 @@ func TestDpkgInstalled_ConfigFilesIsNotInstalled(t *testing.T) {
 		t.Error("tree (never installed) reported installed")
 	}
 }
+
+// noAptCandidate replaces fakeApt's apt-cache with one that knows no package,
+// as bookworm's knows no eza.
+func noAptCandidate(t *testing.T, sudoLog string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(sudoLog), "apt-cache"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallIfPackaged_NoCandidateNeverRunsSudo(t *testing.T) {
+	log := fakeApt(t, nil)
+	noAptCandidate(t, log)
+	installIfPackaged(context.Background(), "dfinstall-test-absent", "eza")
+	if got := sudoCallsIn(t, log); got != "" {
+		t.Fatalf("sudo ran for a package with no candidate:\n%s", got)
+	}
+}
+
+func TestInstallIfPackaged_InstallsCandidate(t *testing.T) {
+	log := fakeApt(t, nil)
+	installIfPackaged(context.Background(), "dfinstall-test-absent", "eza")
+	want := "-n true\napt-get update\napt-get install -y eza"
+	if got := sudoCallsIn(t, log); got != want {
+		t.Fatalf("sudo calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestInstallIfPackaged_PresentBinaryAsksNothing(t *testing.T) {
+	log := fakeApt(t, nil)
+	installIfPackaged(context.Background(), "apt-cache", "eza")
+	if got := sudoCallsIn(t, log); got != "" {
+		t.Fatalf("sudo ran with the binary already on PATH:\n%s", got)
+	}
+}

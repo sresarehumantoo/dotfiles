@@ -246,6 +246,9 @@ func (ExtrasModule) Install(ctx context.Context) error {
 			core.Warn("Some CLI utils may have failed: %v", err)
 		}
 	}
+	// Optional, so Status leaves it out: bookworm has no package, and ll and
+	// la fall back to ls without it.
+	installIfPackaged(ctx, "eza", "eza")
 
 	// Update tldr page cache (best-effort — may fail on spotty networks)
 	if _, err := exec.LookPath("tldr"); err == nil {

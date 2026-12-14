@@ -169,8 +169,13 @@ elif [[ "$(uname -s)" == Darwin ]]; then
 fi
 alias ..="cd .."
 alias ...="cd ../.."
-alias ll="ls -lAh"
-alias la="ls -A"
+if command -v eza &>/dev/null; then
+  alias ll="eza -la --icons=auto"
+  alias la="eza -a --icons=auto"
+else
+  alias ll="ls -lAh"
+  alias la="ls -A"
+fi
 
 # General
 alias q="exit"
