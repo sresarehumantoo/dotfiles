@@ -1,10 +1,12 @@
 package modules
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -101,96 +103,11 @@ Signed-By: /etc/apt/keyrings/docker.asc`,
 	}
 }
 
-func TestParsePrimaryFingerprints(t *testing.T) {
-	// Trimmed `gpg --show-keys --with-colons` output for the HashiCorp
-	// packaging key: one primary with one signing subkey. Only the primary
-	// fingerprint should come back, or a rotation is misdetected as a
-	// no-op because the subkey happens to match.
-	colons := `pub:-:4096:1:AA16FCBCA621E701:1673378787:1831058877::-:::scSC::::::23::0:
-fpr:::::::::798AEC654E5C15428C8E42EEAA16FCBCA621E701:
-uid:-::::1673378877::43C099891420B0E9E7396113D79A8B10FE6B334D::HashiCorp Security::::::::::0:
-sub:-:4096:1:706E668369C085E9:1673378835:1831058835:::::s::::::23:
-fpr:::::::::EB0AF5E2994969596F99873E706E668369C085E9:
-pub:-:4096:1:FC9CA96ACA026560:1788974540:1946654540::-:::scSC::::::23::0:
-fpr:::::::::D55C0D1AC78A8D8126CB631CFC9CA96ACA026560:
-uid:-::::1788974540::43C099891420B0E9E7396113D79A8B10FE6B334D::HashiCorp Security::::::::::0:
-`
-
-	got := parsePrimaryFingerprints(colons)
-	want := []string{
-		"798AEC654E5C15428C8E42EEAA16FCBCA621E701",
-		"D55C0D1AC78A8D8126CB631CFC9CA96ACA026560",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("fingerprint %d: got %q, want %q", i, got[i], want[i])
-		}
-	}
-}
-
-func TestHasLiveCertificate(t *testing.T) {
-	now := time.Unix(1789000000, 0)
-
-	tests := []struct {
-		name   string
-		colons string
-		want   bool
-	}{
-		{
-			name:   "unexpired",
-			colons: "pub:-:4096:1:FC9CA96ACA026560:1788974540:1946654540::-:::scSC:\n",
-			want:   true,
-		},
-		{
-			name:   "expiry in the past",
-			colons: "pub:-:4096:1:AA16FCBCA621E701:1673378787:1673378788::-:::scSC:\n",
-			want:   false,
-		},
-		{
-			name:   "no expiry set",
-			colons: "pub:-:4096:1:AA16FCBCA621E701:1673378787:::-:::scSC:\n",
-			want:   true,
-		},
-		{
-			name:   "flagged expired by gpg",
-			colons: "pub:e:4096:1:AA16FCBCA621E701:1673378787:1946654540::-:::scSC:\n",
-			want:   false,
-		},
-		{
-			name:   "revoked",
-			colons: "pub:r:4096:1:AA16FCBCA621E701:1673378787:1946654540::-:::scSC:\n",
-			want:   false,
-		},
-		{
-			name: "one dead cert, one live",
-			colons: "pub:r:4096:1:AA16FCBCA621E701:1673378787:1946654540::-:::scSC:\n" +
-				"pub:-:4096:1:FC9CA96ACA026560:1788974540:1946654540::-:::scSC:\n",
-			want: true,
-		},
-		{
-			name:   "no pub records",
-			colons: "",
-			want:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := hasLiveCertificate(tt.colons, now); got != tt.want {
-				t.Errorf("got %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIsSubset(t *testing.T) {
 	have := []string{"A", "B"}
 
 	// An empty incoming set must not count as "already present": that would
-	// silently skip installing a key gpg failed to parse.
+	// silently skip installing a key that failed to parse.
 	if isSubset(nil, have) {
 		t.Error("empty want should not be a subset")
 	}
@@ -341,5 +258,172 @@ func TestInReleaseVerifier(t *testing.T) {
 	onlyCommands(t)
 	if _, err := inReleaseVerifier(); err == nil {
 		t.Error("no verifier installed, but inReleaseVerifier found one")
+	}
+}
+
+func readFixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "apt-repo-key", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func concat(parts ...[]byte) []byte {
+	var out []byte
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return out
+}
+
+// The Status row reads the keyring on its own. apt on trixie and later does
+// not pull in gpg, and a healthy keyring reported missing there is a row no
+// install can fix.
+func TestAptKeyringUsable(t *testing.T) {
+	repo := readFixture(t, "repo.asc")
+	tests := []struct {
+		name string
+		data []byte
+		want bool
+	}{
+		{"armored", repo, true},
+		{"binary", readFixture(t, "repo.gpg"), true},
+		{"two certificates", concat(readFixture(t, "other.asc"), repo), true},
+		{"expired", readFixture(t, "expired.asc"), false},
+		{"revoked", readFixture(t, "revoked.asc"), false},
+		{"expired, then a direct-key signature without expiry", readFixture(t, "expired-direct.asc"), false},
+		{"expired beside a live one", concat(readFixture(t, "expired.asc"), repo), true},
+		{"empty", nil, false},
+		{"garbage", []byte("this is not a key\n"), false},
+		{"armor without a certificate", []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n-----END PGP PUBLIC KEY BLOCK-----\n"), false},
+		{"truncated armor", repo[:len(repo)/2], false},
+		{"truncated binary", readFixture(t, "repo.gpg")[:100], false},
+	}
+
+	for _, tools := range []struct {
+		name string
+		cmds []string
+	}{
+		{"no tools", nil},
+		{"sqv", []string{"sqv"}},
+		{"gpg", []string{"gpg"}},
+	} {
+		t.Run(tools.name, func(t *testing.T) {
+			dir := t.TempDir()
+			onlyCommands(t, tools.cmds...)
+			for i, tt := range tests {
+				path := filepath.Join(dir, strconv.Itoa(i)+".asc")
+				if err := os.WriteFile(path, tt.data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if got := aptKeyringUsable(path); got != tt.want {
+					t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+				}
+			}
+			if aptKeyringUsable(filepath.Join(dir, "absent.asc")) {
+				t.Error("absent keyring reported usable")
+			}
+		})
+	}
+}
+
+func TestParseCertificates(t *testing.T) {
+	now := time.Now()
+	tests := []struct {
+		fixture string
+		fpr     string
+		expires time.Time
+		revoked bool
+	}{
+		{"repo.asc", "B21484FA64DFB023655704F5237937425AFD1B43", time.Time{}, false},
+		{"repo.gpg", "B21484FA64DFB023655704F5237937425AFD1B43", time.Time{}, false},
+		{"other.asc", "DEC9E4C5F0F98B765977FC9756081F7F1982371C", time.Time{}, false},
+		{"expired.asc", "0441FC1E99290A335F158F6F4741099D611BBE8E", time.Unix(1577923200, 0), false},
+		{"revoked.asc", "5CDEA87B02C08D3246686CF4DDCE746576FDC26C", time.Time{}, true},
+		{"expired-direct.asc", "0AAC428DA74B05DD504AB873E2DF6DF5D07A84F3", time.Unix(1609372800, 0), false},
+	}
+	for _, tt := range tests {
+		certs, err := parseCertificates(readFixture(t, tt.fixture))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.fixture, err)
+		}
+		if len(certs) != 1 {
+			t.Fatalf("%s: got %d certificates, want 1", tt.fixture, len(certs))
+		}
+		c := certs[0]
+		if c.fingerprint != tt.fpr || !c.expires.Equal(tt.expires) || c.revoked != tt.revoked {
+			t.Errorf("%s: got %+v, want fingerprint %s, expires %v, revoked %v",
+				tt.fixture, c, tt.fpr, tt.expires, tt.revoked)
+		}
+		if want := tt.expires.IsZero() && !tt.revoked; c.live(now) != want {
+			t.Errorf("%s: live = %v, want %v", tt.fixture, c.live(now), want)
+		}
+	}
+}
+
+// A rotation appends the incoming certificate so the outgoing one stays
+// trusted through the changeover. A minimal trixie install has sqv and no
+// gpg, and the merge must keep both there too.
+func TestMergeKeyringsKeepsOutgoing(t *testing.T) {
+	outgoing := readFixture(t, "other.asc")
+	incoming, err := filepath.Abs(filepath.Join("testdata", "apt-repo-key", "repo.asc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inRelease, err := filepath.Abs(filepath.Join("testdata", "apt-repo-key", "InRelease"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tools := range []struct {
+		name string
+		cmds []string
+	}{
+		{"no tools", nil},
+		{"sqv", []string{"sqv"}},
+		{"gpgv", []string{"gpgv", "gpg"}},
+	} {
+		t.Run(tools.name, func(t *testing.T) {
+			dir := t.TempDir()
+			keyPath := filepath.Join(dir, "keyring.asc")
+			if err := os.WriteFile(keyPath, outgoing, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			onlyCommands(t, tools.cmds...)
+
+			merged, err := mergeKeyrings(keyPath, incoming)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(merged, bytes.TrimSpace(outgoing)) {
+				t.Error("merged keyring dropped the outgoing certificate")
+			}
+			if !bytes.Contains(merged, bytes.TrimSpace(readFixture(t, "repo.asc"))) {
+				t.Error("merged keyring lacks the incoming certificate")
+			}
+			if err := os.WriteFile(keyPath, merged, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(tools.cmds) > 0 {
+				verify, err := inReleaseVerifier()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !verify(context.Background(), keyPath, inRelease) {
+					t.Error("merged keyring does not verify the InRelease")
+				}
+			}
+
+			again, err := mergeKeyrings(keyPath, incoming)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(again, merged) {
+				t.Errorf("merging a key already present changed the keyring: %d -> %d bytes", len(merged), len(again))
+			}
+		})
 	}
 }

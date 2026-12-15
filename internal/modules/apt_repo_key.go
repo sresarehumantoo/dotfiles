@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -90,7 +89,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 			name, keyURL, inReleaseURL)
 	}
 
-	merged, err := mergeKeyrings(ctx, keyPath, newKey)
+	merged, err := mergeKeyrings(keyPath, newKey)
 	if err != nil {
 		return false, fmt.Errorf("merging %s keyring: %w", name, err)
 	}
@@ -112,7 +111,7 @@ func ensureAptRepoKey(ctx context.Context, name, keyURL, keyPath, repoContent st
 //
 // Binary keyrings are replaced outright: armored and binary packets cannot be
 // concatenated into a file that parses.
-func mergeKeyrings(ctx context.Context, keyPath, newKeyPath string) ([]byte, error) {
+func mergeKeyrings(keyPath, newKeyPath string) ([]byte, error) {
 	newKey, err := os.ReadFile(newKeyPath)
 	if err != nil {
 		return nil, err
@@ -128,11 +127,11 @@ func mergeKeyrings(ctx context.Context, keyPath, newKeyPath string) ([]byte, err
 
 	// If the upstream key is already present, appending it again would just
 	// grow the file on every converge.
-	have, err := keyFingerprints(ctx, keyPath)
+	have, err := keyFingerprints(existing)
 	if err != nil {
 		return newKey, nil
 	}
-	incoming, err := keyFingerprints(ctx, newKeyPath)
+	incoming, err := keyFingerprints(newKey)
 	if err != nil {
 		return newKey, nil
 	}
@@ -227,75 +226,41 @@ func dearmorTemp(ctx context.Context, keyPath string) (string, func(), error) {
 	return writeTemp("dfinstall-keyring-*.gpg", data)
 }
 
-// keyFingerprints returns the primary-key fingerprints in a key file.
-func keyFingerprints(ctx context.Context, keyPath string) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "gpg", "--show-keys", "--with-colons", keyPath).Output()
+// keyFingerprints returns the primary-key fingerprints in a keyring.
+func keyFingerprints(keyring []byte) ([]string, error) {
+	certs, err := parseCertificates(keyring)
 	if err != nil {
-		return nil, fmt.Errorf("reading keys from %s: %w", keyPath, err)
+		return nil, err
 	}
-	return parsePrimaryFingerprints(string(out)), nil
-}
-
-// parsePrimaryFingerprints pulls primary-key fingerprints out of gpg's
-// colon-delimited output. A "fpr" record describes whichever "pub" or "sub"
-// record preceded it, and only the primaries are wanted here.
-func parsePrimaryFingerprints(colons string) []string {
-	var fprs []string
-	primary := false
-	for _, line := range strings.Split(colons, "\n") {
-		fields := strings.Split(line, ":")
-		switch fields[0] {
-		case "pub":
-			primary = true
-		case "sub":
-			primary = false
-		case "fpr":
-			if primary && len(fields) > 9 && fields[9] != "" {
-				fprs = append(fprs, fields[9])
-				primary = false
-			}
-		}
+	fprs := make([]string, len(certs))
+	for i, c := range certs {
+		fprs[i] = c.fingerprint
 	}
-	return fprs
+	return fprs, nil
 }
 
 // aptKeyringUsable reports whether a keyring exists, parses, and holds at
 // least one certificate that is neither expired nor revoked.
 //
-// Offline by design so it costs nothing in a status check. Note what it does
+// Offline and tool-free by design, so it costs nothing in a status check and
+// answers the same with gpg, with only sqv, or with neither. Note what it does
 // NOT catch: a key rotation leaves a perfectly valid, unexpired certificate on
 // disk that simply is not the one signing the repo any more. Only the
 // converge-time probe in ensureAptRepoKey sees that.
 func aptKeyringUsable(keyPath string) bool {
-	if _, err := os.Stat(keyPath); err != nil {
-		return false
-	}
-	out, err := exec.Command("gpg", "--show-keys", "--with-colons", keyPath).Output()
+	data, err := os.ReadFile(keyPath)
 	if err != nil {
 		return false
 	}
-	return hasLiveCertificate(string(out), time.Now())
-}
-
-// hasLiveCertificate reports whether gpg colon output describes at least one
-// primary key that is usable at the given time.
-func hasLiveCertificate(colons string, now time.Time) bool {
-	for _, line := range strings.Split(colons, "\n") {
-		fields := strings.Split(line, ":")
-		if fields[0] != "pub" || len(fields) < 7 {
-			continue
+	certs, err := parseCertificates(data)
+	if err != nil {
+		return false
+	}
+	now := time.Now()
+	for _, c := range certs {
+		if c.live(now) {
+			return true
 		}
-		switch fields[1] {
-		case "e", "r", "i", "d": // expired, revoked, invalid, disabled
-			continue
-		}
-		if exp := fields[6]; exp != "" {
-			secs, err := strconv.ParseInt(exp, 10, 64)
-			if err != nil || !time.Unix(secs, 0).After(now) {
-				continue
-			}
-		}
-		return true
 	}
 	return false
 }
