@@ -1,4 +1,5 @@
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -277,7 +278,9 @@ def launch(request, tmp_path):
     stub = tmp_path / "gi"
     stub.mkdir()
     (stub / "__init__.py").write_text(
-        "import os, time\n"
+        "import os, resource, time\n"
+        "hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (hard, hard))\n"
         "with open(os.environ['STARTED'], 'a') as f:\n"
         "    f.write('x')\n"
         "time.sleep(60)\n")
@@ -286,15 +289,15 @@ def launch(request, tmp_path):
                XDG_RUNTIME_DIR=str(tmp_path))
     procs = []
 
-    def run(*args):
+    def run(*args, **options):
         proc = subprocess.Popen(
-            [sys.executable, str(SWAY / request.param), *args], env=env)
+            [sys.executable, str(SWAY / request.param), *args], env=env, **options)
         procs.append(proc)
         return proc
 
-    def wait_until_importing_gtk():
+    def wait_until_importing_gtk(count=1):
         deadline = time.monotonic() + 10
-        while not started.exists():
+        while not started.exists() or len(started.read_text()) < count:
             assert time.monotonic() < deadline
             time.sleep(0.01)
 
@@ -324,6 +327,19 @@ def test_a_click_during_startup_does_not_kill_the_server(launch):
     server.send_signal(signal.SIGUSR1)
     with pytest.raises(subprocess.TimeoutExpired):
         server.wait(timeout=0.5)
+
+
+def test_an_unwritable_pidfile_does_not_stop_the_panel(launch):
+    def no_file_writes():
+        hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+        resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+
+    launch("--server", preexec_fn=no_file_writes)
+    launch.wait_until_importing_gtk()
+
+    # Nobody can signal that one, so a click has to open a panel of its own.
+    launch()
+    launch.wait_until_importing_gtk(count=2)
 
 
 def test_a_stale_pidfile_does_not_signal_whoever_has_the_pid_now(launch, tmp_path):
