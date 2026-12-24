@@ -439,6 +439,8 @@ for_window [window_role="dialog"]        floating enable
 for_window [window_role="pop-up"]        floating enable
 for_window [window_type="dialog"]        floating enable
 for_window [app_id="pavucontrol"]        floating enable
+# Firefox titles it "Picture-in-Picture", Chromium "Picture in picture".
+for_window [title="(?i)^picture.in.picture$"] floating enable, sticky enable
 # ⚠ sway-controlcenter AND sway-calendar DELIBERATELY HAVE NO for_window RULES, and adding them is a
 # no-op rather than an error. It is a zwlr_layer_shell_v1 surface (like waybar
 # and swaync), not an xdg_toplevel, so it never appears in the window tree and no
