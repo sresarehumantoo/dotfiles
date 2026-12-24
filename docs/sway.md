@@ -1044,11 +1044,10 @@ service files and the systemd units, and they are the fallback if
 `/usr/local/bin` is ever cleared.
 
 > [!NOTE]
-> **There is a sixth local build, and it is not in this table because it
-> carries no patches:** SwayFX, in `/opt/swayfx`, as an additional GDM session.
-> It is a fork of sway rather than a patched package, so it upgrades on its own
-> schedule and none of the five patches above apply to it. See
-> *SwayFX — the effects build* below.
+> **There is a sixth local build, not in this table:** SwayFX, in
+> `/opt/swayfx`, as an additional GDM session. It is a fork of sway rather than
+> a patched package, and its own patches are listed in *SwayFX — the effects
+> build* below.
 
 ### Rebuilding
 
@@ -1264,8 +1263,7 @@ the shape is graceful in both directions.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
-**Status 2026-08-08: built, validated, NOT YET LOGGED INTO.** The one untested
-thing is DisplayLink; see the go/no-go at the end of this section.
+In daily use, with the DisplayLink dock.
 
 This is the sixth local build, and unlike the five above it is not a patch:
 it is a **fork of sway itself**, in its own prefix, offered as a **third GDM
@@ -1281,8 +1279,8 @@ no animations; that stopped being true days before this was built.
 | Prefix | `/opt/swayfx` (self-contained, 30 MB) |
 | Session | `/usr/share/wayland-sessions/swayfx.desktop` → `swayfx-session` |
 | Sources | `config/sway/swayfx-session`, `config/sway/swayfx.desktop` |
-| Prebuilt | `~/projects/sway-migration/swayfx-0.6/` + `install.sh` |
-| Versions | SwayFX 0.6 (sway 1.12.0 base) · wlroots 0.20.1 · scenefx 0.5 |
+| Staged build | `~/projects/sway-migration/staged/swayfx-0.6.2/` + `install.sh` |
+| Versions | SwayFX 0.6.2 + #635 (sway 1.12.0 base) · wlroots 0.20.3 · scenefx 0.5 |
 
 **Nothing is replaced.** `/usr/bin/sway` and `/opt/sway-next` are untouched, so
 GDM offers three entries and a bad SwayFX session is one logout from recovery.
@@ -1295,12 +1293,12 @@ That is the entire reason this was affordable.
 > true of a system-dependency build, **false** once wlroots' own `.wrap`
 > fallbacks are used. It also under-counted: the note names two, there are six.
 >
-> | | trixie | wlroots 0.20.1 needs |
+> | | trixie | wlroots 0.20.3 needs |
 > |---|---|---|
 > | libdrm | 2.4.124 | 2.4.129 |
 > | wayland-server | 1.23.1 | 1.24.0 |
 > | wayland-protocols | 1.44 | 1.47 |
-> | libdisplay-info | 0.2.0 | 0.3.0 |
+> | libdisplay-info | 0.2.0 | 0.2.0 (0.3.0 in 0.20.1; still built here) |
 > | pixman | 0.44.0 | 0.46.0 |
 > | libxkbcommon | 1.7.0 | 1.8.0 |
 >
@@ -1328,105 +1326,55 @@ That is the entire reason this was affordable.
 ### Rebuilding
 
 ```bash
-# Sources: swayfx 0.6 + scenefx 0.5 tarballs, wlroots 0.20.1 tarball.
-# Copies of all three are kept in ~/projects/sway-migration/swayfx-0.6/.
-tar xf swayfx-0.6.tar.gz && tar xf scenefx-0.5.tar.gz
-cd swayfx-0.6 && patch -p1 < <dotfiles>/config/sway/swayfx-close-anim.patch
-patch -p1 < <dotfiles>/config/sway/swayfx-ws-fade-hotplug.patch
-mkdir -p subprojects
-cp -r ../scenefx-0.5 subprojects/scenefx
-cp -r ../wlroots-0.20.1 subprojects/wlroots
-
-# ⚠ HOIST wlroots' OWN WRAPS TO THE TOP LEVEL. Meson resolves subprojects only
-# from the root subprojects/ dir, so with the wraps left inside
-# subprojects/wlroots/subprojects/ the scenefx subproject fails with
-# "Neither a subproject directory nor a wayland.wrap file was found" and is
-# silently disabled — the visible error is then the misleading
-# "Subproject subprojects/scenefx required but not found".
-cp -n subprojects/wlroots/subprojects/*.wrap subprojects/
-
-# ⚠ LDFLAGS, not a wrapper env var — see the CAUTION above.
-# ⚠ The libdrm vendor helpers must be disabled EXPLICITLY. wlroots asks for
-#   `auto_features=disabled` on its libdrm fallback and it does not take; the
-#   Intel bufmgr then builds and GCC 14 rejects the kernel header outright
-#   (`error: packed attribute is unnecessary ... [-Werror=packed]`).
-#   `-Dlibdrm:auto_features=...` is NOT a settable option; name each one.
-#   Do not include `install-test-programs` — it is boolean, not a feature, and
-#   one bad option aborts the whole `meson configure` without applying any.
-LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
-meson setup build --prefix=/opt/swayfx \
-  --force-fallback-for=libdrm,wayland,wayland-protocols,libdisplay-info,pixman \
-  $(for o in intel radeon amdgpu nouveau vmwgfx omap exynos tegra vc4 \
-             etnaviv cairo-tests man-pages valgrind; do
-      printf -- "-Dlibdrm:%s=disabled " $o; done)
-
-ninja -C build
-doas ninja -C build install
-doas install -m0755 <dotfiles>/config/sway/swayfx-session /opt/swayfx/bin/
-doas install -m0644 <dotfiles>/config/sway/swayfx.desktop /usr/share/wayland-sessions/
+scripts/sway/build.sh swayfx
+~/projects/sway-migration/staged/swayfx-0.6.2/install.sh           # lists what it would replace
+sudo ~/projects/sway-migration/staged/swayfx-0.6.2/install.sh --apply
 ```
 
-> [!IMPORTANT]
-> **`swayfx-close-anim.patch` is a LOCAL DELTA (2026-11-02).** Stock 0.6 aborts
-> when a window's close animation finishes and the view never had a saved
-> buffer (`view_remove_saved_buffer: Expected a saved buffer`); joining a Zoom
-> call (XWayland popups) took the whole session down. Upstream wlrfx/swayfx
-> #558 is open. `animation_duration_ms 0` does not avoid it: `add_animation`
-> then calls the same completion callback synchronously. The recipe builds
-> with meson's default `debug` buildtype, so `NDEBUG` is unset and every
-> `sway_assert` is fatal.
->
-> **To rebuild only `sway` (the usual case for a patch):** skip the
-> subprojects and link against the prefix's own libraries, so nothing but the
-> patched code changes. The wlroots wraps are unpinned `revision = HEAD` git
-> clones, so a full rebuild would also pull whatever upstream has that day.
->
-> ```bash
-> export PKG_CONFIG_PATH=/opt/swayfx/lib/x86_64-linux-gnu/pkgconfig:/opt/swayfx/share/pkgconfig
-> LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
->   meson setup build --prefix=/opt/swayfx --wrap-mode=nofallback
-> ninja -C build && install -m0755 build/sway/sway /opt/swayfx/bin/sway
-> ```
->
-> The pre-patch binary is kept at `/opt/swayfx/bin/sway.orig-0.6`. The
-> prebuilt prefix that `~/projects/sway-migration/swayfx-0.6/install.sh`
-> copies carries the patched `sway` too, so a reinstall keeps the fix.
+Then log out and back in; a running session keeps the old compositor. The
+staged tree includes `swayfx-session` and the GDM entry. `install.sh` replaces
+files one by one, so libraries of an older version stay behind in
+`/opt/swayfx/lib` under their versioned names. Nothing loads them.
 
-> [!IMPORTANT]
-> **`swayfx-ws-fade-hotplug.patch` is a second LOCAL DELTA (2026-11-14).** After
-> the DisplayLink dock dropped and came back, everything on the workspace that
-> had been on it drew fully transparent: windows in `get_tree` with
-> `visible: true`, new windows included, but `grim` showed only wallpaper.
-> Moving the workspace to another output did not help. Cause: the workspace
-> switch fade in `arrange_output`. `output->prev_active_workspace` still named a
-> workspace that had moved to another output, so the old output faded it out
-> (`to_alpha = 0`), and the output now showing it had no previous workspace and
-> never faded it back in. Container alpha is multiplied by the workspace's, so
-> nothing on it rendered. The patch only fades out a workspace still on the
-> output, forces the active workspace to `to_alpha = 1`, and clears a destroyed
-> workspace from every output's `prev_active_workspace`. Only reachable with
-> `animation_duration_ms > 0`; setting it to 0 is the workaround on a stock
-> build.
->
-> Reproduced headless rather than on the dock: two `create_output` outputs, a
-> window on workspace 1 of the second, `output HEADLESS-2 unplug`, then a
-> `create_output` that `workspace 1 output HEADLESS-2 HEADLESS-3` restores it to.
-> Stock 0.6 draws 0 window pixels on the new output; patched draws the window.
-> The nested sway's `XDG_RUNTIME_DIR` must be short (`/tmp/...`): a long path
-> overflows the 108-byte socket limit and sway aborts at startup. The binary it
-> replaced is kept at `/opt/swayfx/bin/sway.pre-wsfade`.
+Everything is pinned to a commit in `build.sh`, including the libraries.
+wlroots' own `.wrap` files say `revision = HEAD`, so a build that lets meson
+fetch them gets whatever upstream has that day.
 
-> [!TIP]
-> **Recovering a session hit by it without restarting sway:** move the windows
-> off the broken workspace (`focus output <out>; workspace <new>`, then
-> `[con_id=N] move container to workspace <new>`), switch away so the empty
-> workspace is destroyed, and `rename workspace <new> to <old>`.
+What the recipe has to get right, if you change it:
 
-> [!WARNING]
-> **Never pipe `ninja` into `tail`.** The pipeline's exit status is `tail`'s, so
-> a failed build reports success. This wasted a round here: `ninja` had stopped
-> on the libdrm error and the harness recorded exit 0. Redirect to a log file
-> and check `$?`, then `grep FAILED:` the log.
+- **Subprojects go in the top-level `subprojects/`.** Meson does not look in
+  `subprojects/wlroots/subprojects/`. When a dependency of scenefx is missing,
+  meson disables scenefx and reports `Subproject "subprojects/scenefx" required
+  but not found`; the real reason is a few lines further up.
+- **RUNPATH comes from `LDFLAGS`.** See the CAUTION above.
+- **The libdrm vendor helpers are disabled one by one.** wlroots asks for
+  `auto_features=disabled` on its libdrm fallback and meson ignores it. The
+  Intel one then fails to compile with GCC 14.
+- **`-Werror` is off.** Sources are pinned but trixie's headers are not: an
+  expat security update that deprecated a function broke wayland 1.26.
+- **The build type is `debugoptimized`**, so `sway_assert` still aborts, as it
+  did in the earlier `debug` builds, and a coredump has symbols.
+
+Patches, both from sway itself and not yet in SwayFX:
+
+| Patch | sway commit | What it fixes |
+|---|---|---|
+| `swayfx-lock-layer-focus.patch` | `ca71b4c8` | a panel or launcher opened while the screen is locked took the keyboard |
+| `swayfx-lock-xwayland-keyboard.patch` | `be975580` | an X11 menu kept the keyboard after the screen locked |
+
+Two patches carried for 0.6 are gone because upstream has the fixes:
+
+- `swayfx-close-anim.patch` (abort when a window's close animation ended without
+  a saved buffer, which took the session down when joining a Zoom call) is
+  covered by `176cdd69`, pull request #635.
+- `swayfx-ws-fade-hotplug.patch` (workspace left fully transparent after the
+  dock dropped and came back) is covered by `fe392388` and by the checks in
+  `arrange_output` and `workspace_destroy`.
+
+Both were checked in a container with headless outputs. An X11 client that maps
+and unmaps a window in a loop aborts stock 0.6 and does not affect this build.
+Unplugging an output and creating the one its workspace is assigned to leaves
+the window invisible on stock 0.6 and draws it here.
 
 ### What the fork actually adds
 
