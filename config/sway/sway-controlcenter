@@ -673,13 +673,13 @@ def ap_security(ap):
     if both & SEC_ENTERPRISE:
         return ("enterprise", "WPA2-Enterprise" if not (rsn & SEC_KEY_MGMT_EAP_SUITE_B)
                 else "WPA3-Enterprise")
-    if rsn & SEC_KEY_MGMT_SAE:
-        # A transitional AP advertises SAE and PSK together. Prefer SAE: NM
-        # negotiates down by itself, and asking for wpa-psk on a WPA3-only AP
-        # fails outright.
-        return ("sae", "WPA3")
     if both & SEC_KEY_MGMT_PSK:
+        # A transitional AP advertises SAE as well, and wpa-psk covers both.
+        if rsn & SEC_KEY_MGMT_SAE:
+            return ("psk", "WPA2/WPA3")
         return ("psk", "WPA2" if rsn else "WPA")
+    if rsn & SEC_KEY_MGMT_SAE:
+        return ("sae", "WPA3")
     if both & (SEC_KEY_MGMT_OWE | SEC_KEY_MGMT_OWE_TM):
         return ("owe", "Open (encrypted)")
     if flags & AP_FLAGS_PRIVACY:
@@ -2836,8 +2836,7 @@ class Panel(Gtk.Window):
             },
         }
         if psk:
-            # SAE is preferred where the AP offers both: NM negotiates down on
-            # its own, whereas asking for wpa-psk against a WPA3-only AP fails.
+            # sae means WPA3 only; wpa-psk covers WPA2 and WPA3.
             settings["802-11-wireless-security"] = {
                 "key-mgmt": GLib.Variant("s", "sae" if kind == "sae" else "wpa-psk"),
                 "psk": GLib.Variant("s", psk),

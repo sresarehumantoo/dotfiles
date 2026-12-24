@@ -531,6 +531,11 @@ keying on the display form would merge two networks that both decode to
 replacement characters and offer one's password to the other. The SSID sent in a
 new profile is likewise the raw octets, not the decoded string re-encoded.
 
+A new profile's `key-mgmt` is `wpa-psk` wherever the access point accepts a WPA2
+key, including one that offers WPA3 beside it: NetworkManager documents `wpa-psk`
+as WPA2 and WPA3, and `sae` as WPA3 only. `sae` is sent only when nothing else is
+offered.
+
 ⚠ **One row per SSID, strongest BSS wins.** Not cosmetic: a dual-band router
 publishes one AP object per band, so `32Bytes` appears twice here with nothing to
 tell the rows apart, and any mesh shows it once per repeater.
