@@ -1893,6 +1893,10 @@ get_config` returns the raw config text, and the script shadows exactly the
 `bindsym` lines whose command is `focus <dir>` or `move <dir>`, expanding
 `set $var` first. Rebinding those keys in the config needs no change here.
 
+A `swaymsg reload` puts the config's own bindings back while the workspaces stay
+in monocle. sway reports it as a `workspace` event with change `reload`, and the
+daemon installs the shadow bindings again on it.
+
 ### `$mod+t` is the bar-preserving alternative
 
 `layout toggle split tabbed` (note the list); with only `split` it flips

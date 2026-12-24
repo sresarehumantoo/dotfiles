@@ -143,6 +143,10 @@ def window(change, cid):
     return {"change": change, "container": {"id": cid}}
 
 
+def shadowed(sway):
+    return all(command.startswith("exec ") for command in sway.binds.values())
+
+
 def test_config_bindings_expands_variables_and_skips_flagged_lines(monocle, sway):
     assert monocle.config_bindings() == [
         ("Mod4+h", "focus", "left"),
@@ -203,6 +207,19 @@ def test_window_opening_on_another_workspace_is_ignored(monocle, sway, serve):
     assert (sway.workspace, sway.focus) == ("1", 2)
     assert sway.windows[8] == {"ws": "2", "floating": False, "rect": TILE}
     assert monocle.read_state()["1"] == {"order": [1, 2], "shown": 2}
+
+
+def test_reload_reinstalls_the_shadow_bindings(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"),
+          lambda: sway.binds.update(CONFIG_BINDS), {"change": "reload"})
+    assert shadowed(sway)
+
+
+def test_reload_without_monocle_leaves_the_bindings_alone(sway, serve):
+    serve({"change": "reload"})
+    assert sway.binds == CONFIG_BINDS
 
 
 def test_window_moved_in_joins_without_taking_the_focus_and_floats_on_the_visit(

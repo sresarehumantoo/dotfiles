@@ -724,9 +724,10 @@ def shift(direction):
 #
 # It exists for the events a keybinding cannot see: a window opened on, closed
 # on, or moved to or from a workspace in monocle, a focus change that did not
-# come from the shadow keys, and an output change.
+# come from the shadow keys, an output change, and a config reload, which puts
+# the config's own focus keys back.
 
-EVENTS = ("new", "close", "move", "focus", "floating",
+EVENTS = ("new", "close", "move", "focus", "floating", "reload",
           "unspecified")        # the only change an `output` event reports
 
 
@@ -769,6 +770,8 @@ def serve():
             continue
 
         state = read_state()
+        if state and change == "reload":
+            install_bindings()
         for ws_name, entry in state.items():
             sync(ws_name, entry)
 
