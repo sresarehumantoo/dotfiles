@@ -18,6 +18,7 @@ script, or if a registered patch left no trace in the built binary.
 Components:
   swaync    SwayNotificationCenter
   swayfx    SwayFX with its own wlroots, scenefx and libraries, for /opt/swayfx
+  waybar    Waybar
 EOF
 }
 
@@ -131,6 +132,46 @@ build_swayfx() {
     DESTDIR=$stage/root ninja -C build install
     install -m0755 /repo/config/sway/swayfx-session "$stage/root$prefix/bin/"
     install -Dm0644 -t "$stage/root/usr/share/wayland-sessions" /repo/config/sway/swayfx.desktop
+}
+
+component_waybar() {
+    version=0.16.0
+    binary=root/usr/local/bin/waybar
+    packages=(
+        meson cmake pkgconf libdbusmenu-gtk3-dev libevdev-dev
+        libfmt-dev libgtk-layer-shell-dev libgtkmm-3.0-dev libinput-dev
+        libjsoncpp-dev libnl-3-dev libnl-genl-3-dev libpipewire-0.3-dev
+        libplayerctl-dev libpulse-dev libsigc++-2.0-dev libspdlog-dev
+        libudev-dev libupower-glib-dev libwayland-dev libxkbregistry-dev
+        wayland-protocols
+    )
+    markers=(
+        [waybar-onclick-output]=setBarOutputName
+    )
+}
+
+build_waybar() {
+    local options feature
+    fetch src https://github.com/Alexays/Waybar.git \
+        1b6b8026a20a1c12a0a97c3c017631c0324b9991
+    apply_patches src
+    # trixie's wayland-protocols has no ext-background-effect. Only the XML
+    # files are used, at build time.
+    fetch protocols https://gitlab.freedesktop.org/wayland/wayland-protocols.git \
+        3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8
+    meson setup protocols-build protocols --prefix="$PWD/protocols-prefix" -Dtests=false
+    ninja -C protocols-build install
+    export PKG_CONFIG_PATH=$PWD/protocols-prefix/share/pkgconfig
+    # Every feature is named, so a library missing from the image stops the
+    # build instead of quietly dropping the module that needs it.
+    options=(--prefix=/usr/local --buildtype=release -Dauto_features=disabled)
+    for feature in libinput libnl libudev libevdev pulseaudio upower_glib pipewire \
+        mpris dbusmenu-gtk rfkill logind; do
+        options+=("-D$feature=enabled")
+    done
+    meson setup build src "${options[@]}"
+    ninja -C build -j4
+    install -Dm0755 -t "$stage/root/usr/local/bin" build/waybar
 }
 
 fetch() {

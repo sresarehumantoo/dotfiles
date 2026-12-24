@@ -1061,7 +1061,7 @@ re-applied.
 | `config/sway/swaync-system-stats.patch` | swaync 0.11.0 | the `system-stats` widget (cpu / memory / temperature / **battery**) |
 | `config/sway/swaync-cc-fade.patch` | swaync 0.11.0 | fade in/out for the control center |
 | `config/sway/swaync-cc-per-output.patch` | swaync 0.11.0 | new `layer-shell-cover-other-outputs` option so the panel doesn't spawn click-catcher blank windows on OTHER outputs (keeps waybar on those outputs clickable) |
-| `config/sway/waybar-onclick-output.patch` | waybar 0.12.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/waybar-onclick-output.patch` | waybar 0.16.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
 
 All five were verified to apply cleanly to a pristine upstream tree, and the
 three swaync patches touch disjoint files so their order does not matter.
@@ -1080,7 +1080,7 @@ service files and the systemd units, and they are the fallback if
 ### Rebuilding
 
 ```bash
-scripts/sway/build.sh swaync
+scripts/sway/build.sh swaync        # or waybar
 ~/projects/sway-migration/staged/swaync-0.11.0/install.sh          # lists what it would replace
 sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
 ```
@@ -1110,13 +1110,6 @@ tar xzf v0.3.2.tar.gz && cd SwayOSD-0.3.2
 patch -p1 < <dotfiles>/config/sway/swayosd-fade.patch
 meson setup build --prefix=/usr/local --buildtype=release && ninja -C build
 sudo install -m0755 build/src/swayosd-{server,client} /usr/local/bin/
-
-# waybar — C++ + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y waybar
-git clone https://github.com/Alexays/Waybar.git && cd Waybar && git checkout 0.12.0
-patch -p1 < <dotfiles>/config/sway/waybar-onclick-output.patch
-meson setup build --buildtype=release -Dexperimental=true && ninja -C build
-sudo install -m0755 build/waybar /usr/local/bin/
 ```
 
 > [!WARNING]
@@ -1232,62 +1225,43 @@ it. 37 net added lines; verified compiling + applying cleanly to a pristine
 `config/swaync/config.json`; the packaged 0.11.0 binary ignores the unknown
 key, so the config is safe on either build.
 
-### waybar is a local build (0.12.0 + on-click output routing)
+### waybar is a local build (0.16.0 + on-click output routing)
 
-Same upstream release as trixie's `waybar 0.12.0-1`; this build exists to
-close **one gap**: on the packaged binary, a bar module's `on-click` handler
-has no way to know which of the (up to nine, on this dock) bars it fired on.
-`WAYBAR_OUTPUT_NAME` reaches a custom module's `exec` (and has since v0.10.0), but
-`on-click`/`on-scroll`/`on-update` go through a one-argument
-`util::command::forkExec` in `src/AModule.cpp` that does not set it. So a click
-on eDP-1's bar and a click on DVI-I-1's bar produce identical env.
+trixie ships 0.12.0. The build exists to close **one gap**: a bar module's
+`on-click` handler has no way to know which of the (up to nine, on this dock)
+bars it fired on. waybar sets `WAYBAR_OUTPUT_NAME` for a custom module's
+`exec`, but not for `on-click`, `on-scroll` or `on-update`. So a click on
+eDP-1's bar and a click on DVI-I-1's bar produce identical env.
 
 That gap is what made the calendar and control-center panels open on the
-*focused* output rather than the *clicked* one (measured, and recorded in
-`CLAUDE.md`'s multi-monitor bullets). Hovering a bar moves no focus, even with
-focus_follows_mouse on, so the click could not reach the routing decision. With the env var
-threaded through, `sway-bar-click` reads it, focuses that output, and the
-existing "opens on focused output" behavior does the right thing.
+*focused* output rather than the *clicked* one. Hovering a bar moves no focus,
+even with focus_follows_mouse on, so the click could not reach the routing
+decision. With the env var threaded through, `sway-bar-click` reads it, focuses
+that output, and the existing "opens on focused output" behavior does the right
+thing.
 
-The patch has four pieces:
+0.15.0 gained a `forkExec` that takes an output name, so the patch no longer
+carries that part. What is left:
 
-- `include/util/command.hpp`: adds a two-argument `forkExec(cmd, output_name)`
-  that `setenv`s `WAYBAR_OUTPUT_NAME` in the child (matching the shape upstream
-  landed later in `c4982ef`, not present until 0.15.0), keeping the one-arg
-  wrapper for callers that pass no name.
-- `include/AModule.hpp`: adds `std::string output_name_;` plus
-  `setOutputName(...)`, so a module can carry the name of the bar it belongs to.
-- `src/AModule.cpp`: the three `forkExec` call sites (`on-update`,
-  `on-click`/`-release`/etc, `on-scroll-*`) all forward `output_name_`.
-- `src/bar.cpp`: after each `factory.makeModule(...)` (and after the `Group`
-  wrapper is constructed for `group/...` entries), calls
-  `module->setOutputName(output->name)`. This is the one place `Bar` actually
-  knows what output it is drawing on.
+- `include/AModule.hpp`, `src/AModule.cpp`: `setBarOutputName()`, and the three
+  `forkExec` calls (`on-update`, clicks, scrolls) pass the stored name.
+- `src/bar.cpp`: `Bar` sets the name on each module it creates, groups included.
+  This is the one place that knows which output it is drawing on.
 
-19 net-added lines, applies cleanly to a pristine 0.12.0 checkout, builds with
-the standard `apt build-dep waybar` set. Verified compiled by grepping
-`WAYBAR_OUTPUT_NAME` out of the built binary.
+`setBarOutputName` is a symbol in the finished binary, which is what
+`build.sh` checks for. `WAYBAR_OUTPUT_NAME` proves nothing: the stock binary
+contains it too.
 
 `config/sway/sway-bar-click` is the userspace half. It reads the env var, does
 `swaymsg focus output "$WAYBAR_OUTPUT_NAME"`, and `exec "$@"`. On an unpatched
 waybar the variable is unset and it reduces to a plain `exec`; the same config
-works either way, the patched build just makes the focus-transfer step actually
-happen. Every panel-opening handler in `config/waybar/config` (calendar, control
-center, swaync toggle/dismiss, powermenu) and every workspace-number click goes
-through it.
+works either way. Every panel-opening handler in `config/waybar/config`
+(calendar, control center, swaync toggle/dismiss, powermenu) and every
+workspace-number click goes through it.
 
-The compositor never sees a stray focus command on the unpatched build, and a
-click that would have opened a panel on the focused output does so as before;
-the shape is graceful in both directions.
-
-> [!NOTE]
-> **Why not simply build waybar 0.15.0?** Upstream added its own two-argument
-> `forkExec` there (`c4982ef`, Feb 2026), so the patch would shrink to just the
-> `AModule`/`bar.cpp` half. The reason to stay on 0.12.0 is that it is what
-> trixie ships and what every other layout/CSS/module here has been measured
-> against, and 0.13.0 → 0.15.0 span eight months of behavior changes that are not
-> worth surveying to shave a few lines off a one-time patch. Revisit when
-> trixie's `waybar` version moves.
+`build.sh` turns `auto_features` off and names every feature it wants. With
+`auto`, a missing `-dev` package drops a module from the binary and the build
+still succeeds.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
