@@ -1912,6 +1912,11 @@ get_config` returns the raw config text, and the script shadows exactly the
 `bindsym` lines whose command is `focus <dir>` or `move <dir>`, expanding
 `set $var` first. Rebinding those keys in the config needs no change here.
 
+⚠ They are sent as `mode default bindsym …`. A bare `bindsym` over IPC goes into
+the binding mode that is active, so switching monocle in another mode would leave
+the focus keys there and the shadows in the default one. The one-line form binds
+in the named mode without entering it.
+
 A `swaymsg reload` puts the config's own bindings back while the workspaces stay
 in monocle. sway reports it as a `workspace` event with change `reload`, and the
 daemon installs the shadow bindings again on it.

@@ -325,10 +325,16 @@ def self_path():
     return os.path.abspath(sys.argv[0])
 
 
+def bind(keys, *command):
+    """⚠ `mode default` names the mode to bind in. A bare `bindsym` goes into the
+    mode that is active, so leaving monocle in another one would put the focus
+    keys there and leave the shadows in the default mode."""
+    swaymsg("mode", "default", "bindsym", keys, *command, parse=False)
+
+
 def install_bindings():
     for keys, cmd, direction in config_bindings():
-        swaymsg("bindsym", keys, "exec",
-                f"{self_path()} {cmd} {direction}", parse=False)
+        bind(keys, "exec", f"{self_path()} {cmd} {direction}")
 
 
 def remove_bindings():
@@ -339,7 +345,7 @@ def remove_bindings():
     would work but would also re-run every `exec_always` in the config.
     """
     for keys, cmd, direction in config_bindings():
-        swaymsg("bindsym", keys, cmd, direction, parse=False)
+        bind(keys, cmd, direction)
 
 
 # ── the mode itself ───────────────────────────────────────────────────────

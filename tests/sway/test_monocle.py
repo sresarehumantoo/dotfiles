@@ -32,7 +32,8 @@ class FakeSway:
         self.windows = {}
         self.workspace = "1"
         self.focus = None
-        self.binds = dict(CONFIG_BINDS)
+        self.mode = "default"
+        self.modes = {"default": dict(CONFIG_BINDS), "passthrough": {}}
         self.commands = []
         self.rule = None
         self.settle = lambda: None
@@ -53,6 +54,10 @@ class FakeSway:
 
     def move(self, cid, ws):
         self.windows[cid]["ws"] = ws
+
+    @property
+    def binds(self):
+        return self.modes["default"]
 
     def float_and_stick(self, cid):
         """`for_window [...] floating enable, sticky enable`"""
@@ -112,8 +117,11 @@ class FakeSway:
 
         command = " ".join(str(a) for a in args)
         self.commands.append(command)
+        mode = self.mode
+        if args[0] == "mode" and len(args) > 2:
+            mode, args = args[1], args[2:]
         if args[0] == "bindsym":
-            self.binds[args[1]] = " ".join(args[2:])
+            self.modes[mode][args[1]] = " ".join(args[2:])
             return ""
         match = re.match(r"\[con_id=(\d+)\]\s*(.*)", command)
         if not match or int(match[1]) not in self.windows:
@@ -316,6 +324,18 @@ def test_reload_reinstalls_the_shadow_bindings(monocle, sway, serve):
 def test_reload_without_monocle_leaves_the_bindings_alone(sway, serve):
     serve({"change": "reload"})
     assert sway.binds == CONFIG_BINDS
+
+
+def test_bindings_go_to_the_default_mode_while_another_is_active(monocle, sway):
+    sway.open(1)
+    sway.open(2)
+    sway.mode = "passthrough"
+    monocle.enable("1")
+    assert shadowed(sway)
+    assert sway.modes["passthrough"] == {}
+    monocle.disable("1")
+    assert sway.binds == CONFIG_BINDS
+    assert sway.modes["passthrough"] == {}
 
 
 def test_restarted_daemon_puts_back_what_the_last_one_left(monocle, sway, serve):
