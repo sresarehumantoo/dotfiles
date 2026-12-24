@@ -34,10 +34,13 @@ class FakeSway:
         self.focus = None
         self.binds = dict(CONFIG_BINDS)
         self.commands = []
+        self.rule = None
+        self.settle = lambda: None
+        self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
         ws = ws or self.workspace
-        self.windows[cid] = {"ws": ws, "floating": floating,
+        self.windows[cid] = {"ws": ws, "floating": floating, "sticky": False,
                              "rect": dict(DIALOG if floating else TILE)}
         if ws == self.workspace:
             self.focus = cid
@@ -51,6 +54,19 @@ class FakeSway:
     def move(self, cid, ws):
         self.windows[cid]["ws"] = ws
 
+    def float_and_stick(self, cid):
+        """`for_window [...] floating enable, sticky enable`"""
+        self("[con_id=%d]" % cid, "floating enable, sticky enable")
+
+    def float_and_stick_after(self, queries, cid):
+        self.rule = [queries, cid]
+        self._run_due_rule()
+
+    def _run_due_rule(self):
+        if self.rule and self.rule[0] == 0:
+            cid, self.rule = self.rule[1], None
+            self.float_and_stick(cid)
+
     def visit(self, ws, cid):
         self.workspace, self.focus = ws, cid
 
@@ -60,17 +76,24 @@ class FakeSway:
     def rect(self, cid):
         return self.windows[cid]["rect"]
 
+    def _raise(self, cid):
+        self.raised = [c for c in self.raised if c != cid] + [cid]
+
+    def _height(self, cid):
+        return self.raised.index(cid) if cid in self.raised else -1
+
     def _node(self, cid, w):
         return {"id": cid, "type": "con", "pid": 1, "app_id": "app", "focused": cid == self.focus,
-                "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
+                "sticky": w["sticky"], "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
 
     def _tree(self):
         workspaces = [
             {"type": "workspace", "name": name,
              "nodes": [self._node(c, w) for c, w in self.windows.items()
                        if w["ws"] == name and not w["floating"]],
-             "floating_nodes": [self._node(c, w) for c, w in self.windows.items()
-                                if w["ws"] == name and w["floating"]]}
+             "floating_nodes": [self._node(c, self.windows[c])
+                                for c in sorted(self.floating(), key=self._height)
+                                if self.windows[c]["ws"] == name]}
             for name in ("1", "2")]
         return {"type": "root", "nodes": workspaces, "floating_nodes": []}
 
@@ -81,7 +104,11 @@ class FakeSway:
         if args[:2] == ("-t", "get_config"):
             return {"config": CONFIG}
         if args[:2] == ("-t", "get_tree"):
-            return self._tree()
+            tree = self._tree()
+            if self.rule:
+                self.rule[0] -= 1
+                self._run_due_rule()
+            return tree
 
         command = " ".join(str(a) for a in args)
         self.commands.append(command)
@@ -95,11 +122,16 @@ class FakeSway:
         window = self.windows[cid]
         for part in (p.strip() for p in match[2].split(",")):
             if part == "floating enable":
-                window["floating"] = True
+                if not window["floating"]:      # sway gives it the client's own size
+                    window.update(floating=True, rect=dict(DIALOG))
+                    self._raise(cid)
+            elif part == "sticky enable":
+                window["sticky"] = True
             elif part == "floating disable":
                 window["floating"] = False
             elif part == "focus":
                 self.focus, self.workspace = cid, window["ws"]
+                self._raise(cid)
             elif part.startswith("resize"):
                 w, h = re.findall(r"(\d+) px", part)
                 window["rect"].update(width=int(w), height=int(h))
@@ -122,6 +154,7 @@ def monocle(load_script):
 def sway(monocle, monkeypatch):
     fake = FakeSway()
     monkeypatch.setattr(monocle, "swaymsg", fake)
+    monkeypatch.setattr(monocle.time, "sleep", lambda seconds: fake.settle())
     return fake
 
 
@@ -183,6 +216,66 @@ def test_dialog_opening_in_monocle_is_left_alone(monocle, sway, serve):
     assert sway.floating() == {7}
 
 
+def test_sticky_windows_are_never_part_of_the_stack(monocle, sway):
+    for cid in (1, 2, 8, 9):
+        sway.open(cid)
+    sway.float_and_stick(8)
+    sway.windows[9]["sticky"] = True
+    monocle.enable("1")
+    shown = []
+    for _ in range(3):
+        monocle.step("right")
+        shown.append(sway.focus)
+    monocle.disable("1")
+    assert set(shown) == {1, 2}
+    assert sway.floating() == {8}
+    assert (sway.rect(8), sway.rect(9)) == (DIALOG, TILE)
+
+
+@pytest.mark.parametrize("queries", range(12))
+def test_window_made_sticky_by_a_rule_after_its_new_event_is_left_alone(
+        monocle, sway, serve, queries):
+    """The rule may run before the daemon looks, between two looks, or on a later title."""
+    for cid in (1, 2, 3):
+        sway.open(cid)
+
+    def rule_has_run():
+        if sway.rule:
+            sway.rule[0] = 0
+            sway._run_due_rule()
+
+    serve(lambda: sway.visit("1", 2), lambda: monocle.enable("1"),
+          lambda: sway.open(7), lambda: sway.float_and_stick_after(queries, 7),
+          window("new", 7), rule_has_run, window("title", 7))
+    assert monocle.read_state()["1"] == {"order": [1, 2, 3], "shown": 2}
+    assert sway.windows[7] == {"ws": "1", "floating": True, "sticky": True, "rect": DIALOG}
+    assert sway.focus == 7
+
+
+def test_late_full_size_frame_does_not_leave_a_released_window_large(monocle, sway, serve):
+    for cid in (1, 2, 7):
+        sway.open(cid)
+    late_frames = [dict(AREA)]
+
+    def settle():
+        if late_frames:
+            sway.windows[7]["rect"] = late_frames.pop()
+
+    sway.settle = settle
+    serve(lambda: monocle.enable("1"), lambda: sway.float_and_stick(7), window("title", 7))
+    assert late_frames == []
+    assert sway.rect(7) == DIALOG
+
+
+def test_window_made_sticky_while_stacked_is_not_tiled_when_it_follows_you(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"), lambda: sway.float_and_stick(3),
+          lambda: sway.move(3, "2"), lambda: sway.visit("2", 3), window("focus", 3))
+    assert sway.windows[3] == {"ws": "2", "floating": True, "sticky": True, "rect": DIALOG}
+    assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
 def test_dialog_does_not_keep_a_stack_of_one_alive(monocle, sway, serve):
     sway.open(9, floating=True)
     sway.open(1)
@@ -207,7 +300,8 @@ def test_window_opening_on_another_workspace_is_ignored(monocle, sway, serve):
     sway.open(2)
     serve(lambda: monocle.enable("1"), lambda: sway.open(8, ws="2"), window("new", 8))
     assert (sway.workspace, sway.focus) == ("1", 2)
-    assert sway.windows[8] == {"ws": "2", "floating": False, "rect": TILE}
+    assert (sway.windows[8]["ws"], sway.rect(8)) == ("2", TILE)
+    assert sway.floating() == {1, 2}
     assert monocle.read_state()["1"] == {"order": [1, 2], "shown": 2}
 
 

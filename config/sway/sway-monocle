@@ -123,6 +123,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 APP_ID = "sway-monocle"
 
@@ -253,7 +254,8 @@ def windows_on(ws_name):
     it in would make the cycle length change depending on whether a dialog
     happens to be open.
     """
-    return [n for w, n, floating in windows() or [] if w == ws_name and not floating]
+    return [n for w, n, floating in windows() or []
+            if w == ws_name and not floating and not n.get("sticky")]
 
 
 def all_windows_on(ws_name):
@@ -582,6 +584,7 @@ def live_order(ws_name, order):
 
     A floating window outside `order` is a dialog, or one the user floated, and
     is left out. A tiled one was opened or moved here since and joins the stack.
+    A sticky window follows you between workspaces, so it belongs to none.
 
     ⚠ AN UNANSWERED QUERY RETURNS THE RECORDED ORDER UNCHANGED, NOT AN EMPTY
     LIST. No caller can tell the two apart from the result, and every caller
@@ -592,9 +595,33 @@ def live_order(ws_name, order):
     found = windows()
     if found is None:
         return list(order)
-    here = {n["id"]: floating for w, n, floating in found if w == ws_name}
+    here = {n["id"]: floating for w, n, floating in found
+            if w == ws_name and not n.get("sticky")}
     return ([c for c in order if c in here]
             + [c for c, floating in here.items() if not floating and c not in order])
+
+
+def release(cid):
+    """Give a window that turned sticky in the stack its own size back.
+
+    ⚠ WATCHED FOR A SECOND. sway resizes a floating container to whatever its
+    client commits, so a client still busy drawing the full area it was asked
+    for undoes this. Measured with a rule matching a title set within 11 ms of
+    the window opening. Only a window monocle had already taken in gets here.
+    """
+    def refloat():
+        swaymsg(f"[con_id={cid}] floating disable, floating enable", parse=False)
+
+    def size():
+        return next(((n["rect"]["width"], n["rect"]["height"])
+                     for _, n, _ in windows() or [] if n["id"] == cid), None)
+
+    refloat()
+    own = size()
+    for _ in range(10):
+        time.sleep(0.1)
+        if size() != own:
+            refloat()
 
 
 def sync(ws_name, entry):
@@ -606,7 +633,11 @@ def sync(ws_name, entry):
     """
     known = entry["order"]
     for w, n, floating in windows() or []:
-        if floating and w != ws_name and n["id"] in known:
+        if n["id"] not in known:
+            continue
+        if n.get("sticky"):
+            release(n["id"])
+        elif floating and w != ws_name:
             swaymsg(f"[con_id={n['id']}]", "floating", "disable", parse=False)
 
     order = live_order(ws_name, known)
@@ -638,10 +669,14 @@ def sync(ws_name, entry):
     arrived = [c for c in order if c not in known]
     here = ws_name == focused_workspace()
     focused = focused_window()
+    gone = entry["shown"] not in order
     if here and arrived:
         shown = arrived[-1]
-    elif entry["shown"] not in order:
-        shown = order[0]
+    elif gone and focused in order:
+        shown = focused
+    elif gone:
+        # Floating windows are listed bottom to top.
+        shown = ([n["id"] for n in all_windows_on(ws_name) if n["id"] in order] or order)[-1]
     elif focused in [n["id"] for n in windows_on(ws_name)]:
         shown = focused         # the visit to an arrival still tiled
     else:
@@ -655,7 +690,7 @@ def sync(ws_name, entry):
         state[ws_name] = current
         write_state(state)
 
-    if here and (arrived or entry["shown"] not in order):
+    if here and (arrived or gone and focused in order):
         for cid in arrived:
             float_over(ws_name, cid)
         show(ws_name, shown)
@@ -728,7 +763,7 @@ def shift(direction):
 # come from the shadow keys, an output change, and a config reload, which puts
 # the config's own focus keys back.
 
-EVENTS = ("new", "close", "move", "focus", "floating", "reload",
+EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
           "unspecified")        # the only change an `output` event reports
 
 
@@ -776,6 +811,12 @@ def serve():
         state = read_state()
         if state and change == "reload":
             install_bindings()
+        # A `for_window` rule can match a title set after the window opened, and
+        # making it sticky then reports nothing else. Titles change often, so
+        # look for a sticky window before doing the rest.
+        if state and change == "title" and not any(
+                n.get("sticky") for _, n, _ in windows() or []):
+            continue
         for ws_name, entry in state.items():
             sync(ws_name, entry)
 

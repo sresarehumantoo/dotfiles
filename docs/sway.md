@@ -1726,7 +1726,16 @@ weighed and rejected as a hidden state you cannot see on screen.
 
 Only the windows monocle floated itself, which are the `order` in its state file.
 A window that was already floating, or a dialog that opens later, is not stepped
-to, resized or tiled, and does not count toward the two-window minimum.
+to, resized or tiled, and does not count toward the two-window minimum. Neither
+is a sticky window, such as a picture-in-picture one, which follows you between
+workspaces and belongs to none.
+
+A `for_window` rule that matches when the window opens has run by the time the
+daemon looks. One that matches a title set later has not, so the window joins the
+stack first. The daemon therefore checks on `title` events for a stacked window
+that has turned sticky, takes it out and gives it back its own size. A late rule
+that only floats leaves no trace, because the window is floating already, so that
+window stays in the stack.
 
 After every event the daemon compares each monocled workspace with the tree,
 whether or not that workspace has the focus (the event does not say which
