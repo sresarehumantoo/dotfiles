@@ -426,6 +426,7 @@ bindsym --locked XF86MonBrightnessDown exec $HOME/.local/bin/sway-brightness dow
 bindsym --locked XF86AudioPlay         exec playerctl play-pause
 bindsym --locked XF86AudioNext         exec playerctl next
 bindsym --locked XF86AudioPrev         exec playerctl previous
+bindsym XF86TouchpadToggle             input type:touchpad events toggle enabled disabled
 
 ### Screenshots -----------------------------------------------------------
 bindsym Print       exec grim -g "$(slurp)" - | wl-copy

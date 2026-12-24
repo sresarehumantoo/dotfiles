@@ -197,6 +197,7 @@ Notifications and media:
 | `XF86Audio{Raise,Lower}Volume` | Volume ±, with the swayosd overlay |
 | `XF86AudioMute` / `XF86AudioMicMute` | Mute sink / source |
 | `XF86MonBrightness{Up,Down}` | Brightness ±, floored; see *Brightness has a floor* |
+| `XF86TouchpadToggle` | Touchpad off / on |
 
 > The **volume** keys are written as `swayosd-client … || <fallback>`, so a
 > machine without swayosd falls back to `wpctl` rather than going silent. The
