@@ -55,6 +55,9 @@ fx smart_corner_radius disable
 fx shadows enable
 fx shadow_blur_radius 20
 fx shadow_color '#00000066'
+# A lone window has no border, so its shadow is what tells the focused screen
+# apart from the others.
+fx shadow_inactive_color '#00000033'
 
 # ⚠ NOT `default_dim_inactive`. Tried and rejected: this desktop hides the
 # focused border entirely (`hide_edge_borders --i3 smart`), so dimming would
