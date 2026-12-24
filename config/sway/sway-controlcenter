@@ -65,6 +65,7 @@ Keys:
     Enter           in the password field, connect
     Tab / arrows    move between rows (ordinary GTK focus)
 """
+import fcntl
 import os
 import signal
 import sys
@@ -109,32 +110,39 @@ PIDFILE = os.path.join(
     "sway-controlcenter.pid")
 
 
-def server_pid():
-    """PID of the live server, or None. A stale pidfile reads as None."""
+_lock = None   # held for as long as this process is the server
+
+
+def claim_server():
+    """Take the server lock. False if another process already holds it.
+
+    The lock decides who the server is. The pid in the file only says whom to
+    signal, so a stale file is harmless and nothing ever removes it.
+    """
+    global _lock
+    try:
+        _lock = open(PIDFILE, "a+")
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True  # no toggle, but the panel still works
+    # SIGUSR1 kills by default, and a click can land before main() has installed
+    # the handler.
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+    _lock.truncate(0)
+    _lock.write(str(os.getpid()))
+    _lock.flush()
+    return True
+
+
+def signal_server():
+    """Toggle the panel in the process that holds the lock."""
     try:
         with open(PIDFILE) as f:
-            pid = int(f.read().strip())
+            os.kill(int(f.read()), signal.SIGUSR1)
     except (OSError, ValueError):
-        return None
-    if pid == os.getpid():
-        return None
-    try:
-        os.kill(pid, 0)  # probe only
-    except OSError:
-        return None      # stale: a crash, or a reboot that left the file behind
-    return pid
-
-
-def signal_server(sig):
-    """Send `sig` to the resident server. True if it was delivered."""
-    pid = server_pid()
-    if pid is None:
-        return False
-    try:
-        os.kill(pid, sig)
-        return True
-    except OSError:
-        return False
+        pass  # it is still starting and has not written its pid
 
 
 def client_fast_path(argv):
@@ -142,14 +150,14 @@ def client_fast_path(argv):
     if any(a in ("-h", "--help") for a in argv):
         print(__doc__.strip())
         return 0
-    if "--server" in argv:
-        # Decline to become a second server. This is also why the autostart
-        # needs no pgrep guard -- and it could not use one anyway, since
-        # `pgrep -f sway-controlcenter` matches the shell that launched it.
-        return 0 if server_pid() is not None else None
-    if signal_server(signal.SIGUSR1):
-        return 0  # the click path -- see the measurements above
-    return None   # no server running -- fall through and become one
+    if claim_server():
+        return None  # no server running: fall through and become one
+    # Declining to become a second server is also why the autostart needs no
+    # pgrep guard, and it could not use one anyway, since
+    # `pgrep -f sway-controlcenter` matches the shell that launched it.
+    if "--server" not in argv:
+        signal_server()  # the click path, see the measurements above
+    return 0
 
 
 if __name__ == "__main__":
@@ -342,11 +350,10 @@ FOCUS_ARM_MS = 500
 # entire reason the server exists.
 #
 # So a destroy in server mode is not a reason to exit, it is a reason to come
-# back. `execv` KEEPS THE PID, and that is what makes the return trip safe: the
-# pidfile still names us, `server_pid()` returns None for our own pid, and the
-# fresh image therefore declines the `--server` fast path and becomes the
-# server again. It comes up HIDDEN, which is right -- the surface it had been
-# showing was on an output that no longer exists.
+# back. `execv` closes the server lock and the fresh image takes it again. If a
+# click got there first, that process is the server now and this one exits. It
+# comes up HIDDEN, which is right -- the surface it had been showing was on an
+# output that no longer exists.
 #
 # ⚠ THIS CANNOT LOOP. `--server` maps no surface at all until the first
 # SIGUSR1, so immediately after a respawn there is nothing for the compositor
@@ -365,6 +372,9 @@ def _on_window_destroy(_w):
     if _QUITTING or _RESPAWN_ANCHOR is None:
         Gtk.main_quit()
         return
+    # exec resets a handled signal to its default but keeps an ignored one, so a
+    # click during the respawn cannot kill it.
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     try:
         os.execv(sys.executable,
                  [sys.executable, _SELF, "--server", "--anchor", _RESPAWN_ANCHOR])
@@ -3085,28 +3095,13 @@ def main():
     if show_now:
         win.show_panel()
 
-    try:
-        with open(PIDFILE, "w") as f:
-            f.write(str(os.getpid()))
-    except OSError:
-        pass  # no toggle, but the panel still works -- do not fail on this
-
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1,
                          lambda *_a: (win.toggle_visible(), True)[1])
-    # Quit cleanly on SIGTERM so the finally below runs and no pidfile is left
-    # behind. unix_signal_add defers to the main loop rather than running Python
-    # inside a signal handler.
+    # unix_signal_add defers to the main loop rather than running Python inside a
+    # signal handler.
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, _on_sigterm)
 
-    try:
-        Gtk.main()
-    finally:
-        try:
-            with open(PIDFILE) as f:
-                if int(f.read().strip()) == os.getpid():
-                    os.unlink(PIDFILE)
-        except (OSError, ValueError):
-            pass
+    Gtk.main()
     return 0
 
 

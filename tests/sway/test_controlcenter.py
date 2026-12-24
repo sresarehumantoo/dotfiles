@@ -269,3 +269,70 @@ def test_a_hung_wpctl_is_killed(cc, commands, tmp_path):
     argv, _finish = commands[0]
     env = dict(os.environ, PATH="%s:%s" % (tmp_path, os.environ["PATH"]))
     assert subprocess.run(argv, env=env, timeout=10).returncode != 0
+
+
+@pytest.fixture(params=["sway-controlcenter", "sway-calendar"])
+def launch(request, tmp_path):
+    """Start a panel whose GTK import never finishes, i.e. one still starting."""
+    stub = tmp_path / "gi"
+    stub.mkdir()
+    (stub / "__init__.py").write_text(
+        "import os, time\n"
+        "with open(os.environ['STARTED'], 'a') as f:\n"
+        "    f.write('x')\n"
+        "time.sleep(60)\n")
+    started = tmp_path / "started"
+    env = dict(os.environ, PYTHONPATH=str(tmp_path), STARTED=str(started),
+               XDG_RUNTIME_DIR=str(tmp_path))
+    procs = []
+
+    def run(*args):
+        proc = subprocess.Popen(
+            [sys.executable, str(SWAY / request.param), *args], env=env)
+        procs.append(proc)
+        return proc
+
+    def wait_until_importing_gtk():
+        deadline = time.monotonic() + 10
+        while not started.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+    run.name = request.param
+    run.started = started
+    run.wait_until_importing_gtk = wait_until_importing_gtk
+    yield run
+    for proc in procs:
+        proc.kill()
+        proc.wait()
+
+
+@pytest.mark.parametrize("args", [["--server"], []])
+def test_only_one_server_starts(launch, args):
+    server = launch("--server")
+    launch.wait_until_importing_gtk()
+
+    assert launch(*args).wait(timeout=5) == 0
+
+    assert server.poll() is None
+    assert launch.started.read_text() == "x"
+
+
+def test_a_click_during_startup_does_not_kill_the_server(launch):
+    server = launch("--server")
+    launch.wait_until_importing_gtk()
+    server.send_signal(signal.SIGUSR1)
+    with pytest.raises(subprocess.TimeoutExpired):
+        server.wait(timeout=0.5)
+
+
+def test_a_stale_pidfile_does_not_signal_whoever_has_the_pid_now(launch, tmp_path):
+    bystander = subprocess.Popen(["sleep", "60"])
+    try:
+        (tmp_path / (launch.name + ".pid")).write_text(str(bystander.pid))
+        launch()
+        launch.wait_until_importing_gtk()
+        assert bystander.poll() is None
+    finally:
+        bystander.kill()
+        bystander.wait()

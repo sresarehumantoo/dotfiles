@@ -900,7 +900,7 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
 ### Where the pieces live
 
 - Resident server, started hidden from `exec_always` in `config/sway/config`.
-  `--server` checks its own pidfile and declines to become a second instance,
+  `--server` takes a lock on its pidfile and declines to become a second instance,
   which is what makes it safe under `swaymsg reload`. ⚠ No `pgrep` guard, for the
   same self-match reason as `sway-calendar`: `pgrep -f sway-controlcenter` matches the
   `sh -c` running the line.
@@ -2921,10 +2921,10 @@ Consequences worth knowing:
   *only* on the fallback path where no server was running. Change both together.
 - **The autostart deliberately has no `pgrep` guard.** `pgrep -f sway-calendar`
   would match the `sh -c` running the line itself and never fire, the same
-  self-match trap the `autotiling` comment records. The script guards itself via
-  its pidfile instead, which is what makes it safe under `exec_always` re-running
-  on every reload. Verified: two consecutive `swaymsg reload`s leave exactly one
-  resident server.
+  self-match trap the `autotiling` comment records. The script guards itself with a
+  lock instead (see *Clicking the clock again closes it*), which is what makes it
+  safe under `exec_always` re-running on every reload. Verified: two consecutive
+  `swaymsg reload`s leave exactly one resident server.
 
 ### The font is Cantarell, the one place here that is not IosevkaTerm
 
@@ -3002,19 +3002,22 @@ Consequences, all intended:
 **This needs an explicit single-instance check and cannot be left to focus-out.**
 waybar's surface requests no keyboard focus, so clicking the clock does not
 deliver a focus-out to the calendar; an early version just stacked a second
-calendar on top of the first. A pidfile in `$XDG_RUNTIME_DIR` names the resident
-server, and a click sends it **`SIGUSR1`**, which toggles visibility.
+calendar on top of the first. The resident server holds an `flock` on a pidfile in
+`$XDG_RUNTIME_DIR`, and a click that finds the lock taken sends the pid in it
+**`SIGUSR1`**, which toggles visibility.
 
-- **A stale pidfile is treated as "not running"**, not as an error (probed with
-  `os.kill(pid, 0)`), so a crash or a reboot can never wedge the toggle into never
-  opening again; a click in that state starts a fresh server instead.
-- **`SIGTERM` is handled via `GLib.unix_signal_add`** rather than left to the
-  default disposition, so the `finally` runs and the pidfile is removed.
-  `unix_signal_add` defers to the main loop instead of running Python inside a
-  signal handler.
+- **The lock says who the server is, not the pid**, so a pidfile left by a crash is
+  harmless: the lock is free, and the click starts a fresh server. The file is
+  never removed, because deleting a locked file would let two servers each hold a
+  lock on a different one.
+- **The lock is taken before GTK is imported.** Writing the pidfile only once the
+  window was built left some 300 ms in which a second start did not see the first.
+- **`SIGUSR1` is ignored until the real handler is installed**, and across the
+  `execv` respawn. Its default action is to kill, so a click landing in either
+  window would otherwise have ended the server.
 
-Verified: open → close → open → close, exactly one resident server across repeated
-`swaymsg reload`s, and the pidfile cleaned up on exit.
+Verified: open → close → open → close, and exactly one resident server across
+repeated `swaymsg reload`s.
 
 The clock's `tooltip` is now `false`. Keeping both was considered and rejected:
 two calendars, one of which vanishes when you try to use it, is worse than one
