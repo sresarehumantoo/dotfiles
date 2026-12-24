@@ -120,6 +120,24 @@ def test_showing_an_open_panel_only_refreshes(cc, panel):
     panel.refresh.assert_called_once()
 
 
+def test_hiding_leaves_only_the_fade_timer(cc, panel):
+    panel.show_panel()
+    panel.hide_panel()
+    assert [timer[0] for timer in cc.GLib.timers.values()] == [cc.FADE_MS]
+
+
+def test_hiding_ends_a_scrub(cc, panel):
+    panel.show_panel()
+    panel.volume_row._grab()
+    panel.brightness_row._scroll()
+
+    panel.hide_panel()
+
+    assert not panel.volume_row._scrubbing
+    assert not panel.brightness_row._scrubbing
+    assert not cc.GLib.pending(panel.brightness_row._settled)
+
+
 def test_hiding_clears_the_typed_password(cc, panel):
     panel.show_panel()
     panel.hide_panel()
@@ -128,6 +146,29 @@ def test_hiding_clears_the_typed_password(cc, panel):
             row.entry.set_text.assert_called_once_with("")
             row.entry.set_visibility.assert_called_once_with(False)
             row.eye.set_label.assert_called_once_with(cc.ICON_EYE)
+
+
+def test_an_earlier_bluetooth_start_does_not_fail_a_later_one(cc, panel):
+    panel.bt.set_service = lambda _on, done: done(None)
+    panel._bt_service(True)
+    panel._bt_pending = None
+    panel._bt_service(False)
+    assert not cc.GLib.pending(panel._bt_start_expired)
+
+    panel._bt_service(True)
+    assert len(cc.GLib.pending(panel._bt_start_expired)) == 1
+
+
+def test_a_bluetooth_start_that_expired_can_be_retried(cc, panel):
+    panel.bt.set_service = lambda _on, done: done(None)
+    panel._bt_service(True)
+    source, = cc.GLib.pending(panel._bt_start_expired)
+    _ms, expire, _args = cc.GLib.timers.pop(source)
+    expire()
+    assert panel.error == "Bluetooth did not start"
+
+    panel._bt_service(True)
+    assert len(cc.GLib.pending(panel._bt_start_expired)) == 1
 
 
 PSK = 0x100

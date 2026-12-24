@@ -1926,6 +1926,8 @@ class Panel(Gtk.Window):
         self._rescan = 0
         self._audio_poll = 0
         self._coalesce = 0
+        self._focus_timer = 0
+        self._bt_start_timer = 0
         self._scan_asked = -1
         self.set_resizable(False)
 
@@ -2157,7 +2159,7 @@ class Panel(Gtk.Window):
         # post-map focus-in/focus-out pair happens on every map, so a flag left
         # armed from the previous showing dismisses this one instantly.
         self._focus_armed = False
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self._closing = False
         self.show()
         self.fade.set_reveal_child(True)
@@ -2196,7 +2198,10 @@ class Panel(Gtk.Window):
         for box in self.wifi_groups:
             for row in box.get_children():
                 row.clear_password()
-        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll"):
+        for row in (self.volume_row, self.brightness_row):
+            row._release()
+        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll",
+                     "_focus_timer"):
             source = getattr(self, attr)
             if source:
                 GLib.source_remove(source)
@@ -2239,6 +2244,7 @@ class Panel(Gtk.Window):
 
     # -- focus and dismissal -------------------------------------------------
     def _arm_focus_close(self):
+        self._focus_timer = 0
         self._focus_armed = True
         return False
 
@@ -2939,13 +2945,17 @@ class Panel(Gtk.Window):
         so switching Bluetooth on still lands you on the device list.
         """
         self._bt_pending = "start" if on else "stop"
+        if self._bt_start_timer:
+            GLib.source_remove(self._bt_start_timer)
+            self._bt_start_timer = 0
         self.hide_panel()
 
         def done(err):
             if err or not on:
                 self._bt_pending = None
             else:
-                GLib.timeout_add(BT_START_MS, self._bt_start_expired)
+                self._bt_start_timer = GLib.timeout_add(
+                    BT_START_MS, self._bt_start_expired)
             self.show_panel()
             if err:
                 self.error = friendly_error(err)
@@ -2953,6 +2963,7 @@ class Panel(Gtk.Window):
         self.bt.set_service(on, done)
 
     def _bt_start_expired(self):
+        self._bt_start_timer = 0
         if self._bt_pending == "start":
             self._bt_pending = None
             self.error = "Bluetooth did not start"
