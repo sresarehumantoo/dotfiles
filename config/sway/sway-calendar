@@ -539,7 +539,7 @@ class Calendar(Gtk.Window):
         # Hence a short arming delay: ignore focus events during the startup
         # churn, then behave normally. After the user has clicked the calendar
         # once, clicking away dismisses it as expected.
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self.connect("focus-out-event", self._on_focus_out)
         self.connect("destroy", _on_window_destroy)
 
@@ -580,11 +580,14 @@ class Calendar(Gtk.Window):
         # die on the same spurious post-map focus-out the first open dodged.
         self._focus_armed = False
         self._scrolled = 0.0
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        if self._focus_timer:
+            GLib.source_remove(self._focus_timer)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self.show_all()
 
     # -- focus ------------------------------------------------------------
     def _arm_focus_close(self):
+        self._focus_timer = 0
         self._focus_armed = True
         return False  # one-shot
 

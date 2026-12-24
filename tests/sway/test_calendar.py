@@ -102,3 +102,18 @@ def test_reopening_starts_a_fresh_scroll(cal, window):
     window.toggle_visible()
     window._on_scroll(window, scroll(cal, "SMOOTH", "TOUCHPAD", 0.75))
     assert flips(window) == []
+
+
+def test_reopening_restarts_the_focus_guard(cal, window):
+    window.toggle_visible()
+    window.toggle_visible()
+    window.toggle_visible()
+    assert len(cal.GLib.timers) == 1
+
+    (source, arm), = cal.GLib.timers.items()
+    del cal.GLib.timers[source]
+    arm()
+    assert window._focus_armed
+    window.toggle_visible()
+    window.toggle_visible()
+    assert not window._focus_armed
