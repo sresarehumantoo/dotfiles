@@ -89,7 +89,8 @@ class FakeSway:
 
     def _node(self, cid, w):
         return {"id": cid, "type": "con", "pid": 1, "app_id": "app", "focused": cid == self.focus,
-                "sticky": w["sticky"], "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
+                "sticky": w["sticky"], "window_rect": dict(w["rect"]),
+                "geometry": dict(DIALOG), "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
 
     def _tree(self):
         workspaces = [
@@ -240,7 +241,7 @@ def test_sticky_windows_are_never_part_of_the_stack(monocle, sway):
     assert (sway.rect(8), sway.rect(9)) == (DIALOG, TILE)
 
 
-@pytest.mark.parametrize("queries", range(12))
+@pytest.mark.parametrize("queries", range(20))
 def test_window_made_sticky_by_a_rule_after_its_new_event_is_left_alone(
         monocle, sway, serve, queries):
     """The rule may run before the daemon looks, between two looks, or on a later title."""
@@ -254,7 +255,7 @@ def test_window_made_sticky_by_a_rule_after_its_new_event_is_left_alone(
 
     serve(lambda: sway.visit("1", 2), lambda: monocle.enable("1"),
           lambda: sway.open(7), lambda: sway.float_and_stick_after(queries, 7),
-          window("new", 7), rule_has_run, window("title", 7))
+          window("new", 7), window("floating", 7), rule_has_run, window("title", 7))
     assert monocle.read_state()["1"] == {"order": [1, 2, 3], "shown": 2}
     assert sway.windows[7] == {"ws": "1", "floating": True, "sticky": True, "rect": DIALOG}
     assert sway.focus == 7
@@ -271,7 +272,7 @@ def test_late_full_size_frame_does_not_leave_a_released_window_large(monocle, sw
 
     sway.settle = settle
     serve(lambda: monocle.enable("1"), lambda: sway.float_and_stick(7), window("title", 7))
-    assert late_frames == []
+    assert not late_frames
     assert sway.rect(7) == DIALOG
 
 

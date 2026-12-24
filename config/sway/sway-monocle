@@ -581,7 +581,7 @@ def reconcile(ws_name, entry):
     return True
 
 
-def live_order(ws_name, order):
+def live_order(ws_name, order, found=None):
     """`order` minus anything no longer here, plus any tiled window not in it yet.
 
     The recorded order is the source of truth for POSITION; the tree is the
@@ -598,7 +598,7 @@ def live_order(ws_name, order):
     monocle on exactly that. Keeping what we already knew is the safe answer to
     "sway did not say".
     """
-    found = windows()
+    found = found or windows()
     if found is None:
         return list(order)
     here = {n["id"]: floating for w, n, floating in found
@@ -615,19 +615,12 @@ def release(cid):
     for undoes this. Measured with a rule matching a title set within 11 ms of
     the window opening. Only a window monocle had already taken in gets here.
     """
-    def refloat():
-        swaymsg(f"[con_id={cid}] floating disable, floating enable", parse=False)
-
-    def size():
-        return next(((n["rect"]["width"], n["rect"]["height"])
-                     for _, n, _ in windows() or [] if n["id"] == cid), None)
-
-    refloat()
-    own = size()
     for _ in range(10):
+        node = next((n for _, n, _ in windows() or [] if n["id"] == cid), None)
+        if node and any(node["window_rect"][side] != node["geometry"][side]
+                        for side in ("width", "height")):
+            swaymsg(f"[con_id={cid}] floating disable, floating enable", parse=False)
         time.sleep(0.1)
-        if size() != own:
-            refloat()
 
 
 def sync(ws_name, entry):
@@ -638,7 +631,10 @@ def sync(ws_name, entry):
     windows while another one has the focus.
     """
     known = entry["order"]
-    for w, n, floating in windows() or []:
+    # ⚠ ONE LOOK AT THE TREE FOR BOTH. A window that turned sticky between two
+    # looks would drop out of the order without being released.
+    found = windows()
+    for w, n, floating in found or []:
         if n["id"] not in known:
             continue
         if n.get("sticky"):
@@ -646,7 +642,7 @@ def sync(ws_name, entry):
         elif floating and w != ws_name:
             swaymsg(f"[con_id={n['id']}]", "floating", "disable", parse=False)
 
-    order = live_order(ws_name, known)
+    order = live_order(ws_name, known, found)
     # ⚠ AUTO DROP-OUT: A STACK OF ONE IS NOT A MONOCLE.
     # Whatever took the count down, a single window has nothing to cycle
     # and nothing to hide, so the mode is invisible while still costing the
