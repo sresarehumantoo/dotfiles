@@ -181,9 +181,11 @@ swaymsg -t get_outputs | grep -E 'make|model|serial|Output'
 `$mod` is **Mod4 (Super)**. See [Keybindings](keybindings.md) for the full table
 and the reasoning behind the Alt reservation.
 
-`$mod+Escape` enters the `passthrough` mode, where sway keeps no key but that
-one, so a remote desktop gets its own Super shortcuts. The bar shows the mode
-while it is on.
+`$mod+Escape` enters the `passthrough` mode, which hands this config's keys to
+the focused window, so a remote desktop gets its own Super shortcuts. Media and
+brightness keys stop working in sway too. The bar shows the mode while it is on,
+and the same key leaves it. sway looks up switch bindings in the current mode
+only, so every `mode` block must repeat the lid binding that locks the session.
 
 Notifications and media:
 

@@ -109,7 +109,7 @@ Ghostty's Linux defaults, on top of the macOS ones (`config/ghostty/macos.conf`)
 | `$mod+i` | Control center (wifi, Bluetooth, sound, brightness) |
 | `Print` / `Shift+Print` | Copy a region / the whole desktop |
 | `$mod+Print` | Annotate a region in swappy, if installed |
-| `$mod+Escape` | Passthrough mode: every key goes to the window until pressed again |
+| `$mod+Escape` | Passthrough mode: the keys in these tables go to the window until pressed again. Media and brightness keys stop working in sway too; closing the lid still locks |
 | `$mod+Shift+x` / `$mod+Shift+c` / `$mod+Shift+e` | Lock / reload the config / exit |
 
 ---
