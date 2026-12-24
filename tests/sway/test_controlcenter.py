@@ -146,3 +146,63 @@ def test_new_profile_key_management(cc, panel, rsn, psk, security):
 
     settings = panel.nm.add_and_activate.call_args.args[0]
     assert settings.get("802-11-wireless-security") == security
+
+
+@pytest.fixture
+def commands(cc):
+    """Every command spawned, paired with a function that ends it."""
+    spawned = []
+
+    def spawn(argv, _flags):
+        proc = mock.MagicMock()
+        proc.wait_async = lambda _cancel, done, *args: spawned.append(
+            (argv, lambda: done(proc, None, *args)))
+        return proc
+
+    cc.Gio.Subprocess.new = spawn
+    return spawned
+
+
+def drain(commands):
+    """The wpctl arguments of each command, in the order they ran."""
+    ran = []
+    for argv, finish in commands:
+        ran.append(argv[argv.index("wpctl") + 1:])
+        finish()
+    return ran
+
+
+def test_mute_and_output_switch_survive_a_volume_drag(cc, commands):
+    audio = cc.Audio()
+    audio.sinks = [{"id": 7}, {"id": 8}]
+    audio.set_volume(0.1)
+    audio.set_volume(0.2)
+    audio.toggle_mute()
+    audio.set_default_sink(audio.sinks[1])
+    audio.set_volume(0.3)
+    audio.set_volume(0.4)
+
+    assert drain(commands) == [
+        ["set-volume", "@DEFAULT_AUDIO_SINK@", "10%"],
+        ["set-mute", "@DEFAULT_AUDIO_SINK@", "1"],
+        ["set-default", "8"],
+        ["set-volume", "@DEFAULT_AUDIO_SINK@", "40%"],
+    ]
+
+
+def test_mute_is_absolute(cc, commands):
+    audio = cc.Audio()
+    audio.set_volume(0.5)
+    audio.toggle_mute()
+    audio.toggle_mute()
+    assert drain(commands)[1:] == [["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]]
+
+
+def test_a_hung_wpctl_is_killed(cc, commands, tmp_path):
+    hung = tmp_path / "wpctl"
+    hung.write_text("#!/bin/sh\nexec sleep 60\n")
+    hung.chmod(0o755)
+    cc.Audio().set_volume(0.5)
+    argv, _finish = commands[0]
+    env = dict(os.environ, PATH="%s:%s" % (tmp_path, os.environ["PATH"]))
+    assert subprocess.run(argv, env=env, timeout=10).returncode != 0

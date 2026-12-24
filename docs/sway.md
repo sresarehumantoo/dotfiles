@@ -756,8 +756,11 @@ Writes stay off the main loop for a measured reason: `wpctl set-volume` forks in
 ~27 ms, and a `GtkScale` emits `value-changed` on every pixel of a drag, so
 calling it synchronously blocked the loop over half the time and the slider
 lagged the cursor by seconds. `AsyncCommand` keeps one process in flight and
-**replaces** any queued request, so a fast drag collapses to the value you
-finished on rather than replaying every value you passed through. Brightness
+**replaces** a queued request of the same kind, so a fast drag collapses to the
+value you finished on rather than replaying every value you passed through.
+Volume, mute and output switching are separate kinds, so a mute clicked right
+after a drag is not dropped, and each `wpctl` runs under `timeout` so one that
+hangs cannot block the rest. Brightness
 writes sysfs directly (~0.1 ms against `brightnessctl`'s ~16 ms fork);
 `brightnessctl` stays the fallback where logind's udev grant is absent.
 

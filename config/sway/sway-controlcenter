@@ -1260,7 +1260,7 @@ class Bluetooth:
 #  Sound and brightness
 # =============================================================================
 class AsyncCommand:
-    """Fire-and-forget command runner with latest-wins coalescing.
+    """Fire-and-forget command runner, latest wins per kind of action.
 
     ⚠ INHERITED FROM sway-quickpanel, WHICH THIS PANEL REPLACED, AND THE REASON
     IS MEASURED. The first version of that script called subprocess.run()
@@ -1270,18 +1270,20 @@ class AsyncCommand:
     lagged the cursor by seconds.
 
     At most one process is in flight. A request arriving while one is running
-    REPLACES any queued request, so a fast drag collapses to "whatever the value
-    was when the last process exited" rather than queueing a backlog of stale
-    writes that the user has already scrubbed past.
+    REPLACES a queued request of the same kind, so a fast drag collapses to
+    "whatever the value was when the last process exited" rather than queueing a
+    backlog of stale writes that the user has already scrubbed past. Requests of
+    different kinds run in the order they were last made.
     """
 
     def __init__(self):
         self.busy = False
-        self.pending = None
+        self.pending = {}   # kind -> argv
 
-    def send(self, argv):
+    def send(self, kind, argv):
         if self.busy:
-            self.pending = argv
+            self.pending.pop(kind, None)
+            self.pending[kind] = argv
             return
         self._spawn(argv)
 
@@ -1302,9 +1304,8 @@ class AsyncCommand:
         except GLib.Error:
             pass
         self.busy = False
-        if self.pending is not None:
-            argv, self.pending = self.pending, None
-            self._spawn(argv)
+        if self.pending:
+            self._spawn(self.pending.pop(next(iter(self.pending))))
 
 
 def read_async(argv, done):
@@ -1327,6 +1328,10 @@ def read_async(argv, done):
         done(None)
         return
     proc.communicate_utf8_async(None, None, _cb)
+
+
+# Bounded, because one wpctl that never exits would block every later command.
+WPCTL = ["timeout", "-s", "KILL", "2", "wpctl"]
 
 
 class Audio:
@@ -1416,23 +1421,24 @@ class Audio:
                 self.muted = "[MUTED]" in out
                 self.ok = True
             done()
-        read_async(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], _parse)
+        read_async([*WPCTL, "get-volume", "@DEFAULT_AUDIO_SINK@"], _parse)
 
     # -- writes --------------------------------------------------------------
     def set_volume(self, fraction):
         fraction = max(0.0, min(1.0, fraction))
         self.volume = fraction          # optimistic: the slider must not snap
-        self._cmd.send(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@",
-                        "%d%%" % round(fraction * 100)])
+        self._cmd.send("volume", [*WPCTL, "set-volume", "@DEFAULT_AUDIO_SINK@",
+                                  "%d%%" % round(fraction * 100)])
 
     def toggle_mute(self):
         self.muted = not self.muted     # optimistic
-        self._cmd.send(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        self._cmd.send("mute", [*WPCTL, "set-mute", "@DEFAULT_AUDIO_SINK@",
+                                "1" if self.muted else "0"])
 
     def set_default_sink(self, sink):
         for other in self.sinks:
             other["default"] = other is sink
-        self._cmd.send(["wpctl", "set-default", str(sink["id"])])
+        self._cmd.send("output", [*WPCTL, "set-default", str(sink["id"])])
 
 
 # ⚠ THE BRIGHTNESS FLOOR IS WRITTEN IN THREE PLACES AND THEY MUST MOVE TOGETHER:
@@ -1489,7 +1495,8 @@ class Backlight:
                 return
             except OSError:
                 pass  # no udev grant here -- fall through
-        self._cmd.send(["brightnessctl", "-q", "set", "%d%%" % pct])
+        self._cmd.send("brightness",
+                       ["brightnessctl", "-q", "set", "%d%%" % pct])
 
 
 def brightness_to_user(raw):
