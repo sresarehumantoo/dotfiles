@@ -117,10 +117,10 @@ Usage:
     sway-monocle move  <direction>  reorder     (installed by the daemon)
 """
 
+import fcntl
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 
@@ -745,27 +745,20 @@ def recover():
 
 
 def serve():
-    pidfile = os.path.join(runtime_dir(), "server.pid")
+    # ⚠ Single-instance guard by a lock, not pgrep — `pgrep -f sway-monocle`
+    # matches the `sh -c` sway uses to launch this, so the server would decide
+    # it was already running and never start. The kernel drops the lock with the
+    # process; the pid in the file is only there for a human to read.
+    lock = open(os.path.join(runtime_dir(), "server.pid"), "a")
     try:
-        with open(pidfile) as f:
-            os.kill(int(f.read().strip()), 0)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
         return 0
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        pass
-    with open(pidfile, "w") as f:
-        f.write(str(os.getpid()))
+    lock.truncate(0)
+    lock.write(str(os.getpid()))
+    lock.flush()
 
     recover()
-
-    def bye(*_):
-        try:
-            os.unlink(pidfile)
-        except OSError:
-            pass
-        sys.exit(0)
-
-    signal.signal(signal.SIGTERM, bye)
-    signal.signal(signal.SIGINT, bye)
 
     sub = subprocess.Popen(
         ["swaymsg", "-t", "subscribe", "-m", '["window", "workspace", "output"]'],
