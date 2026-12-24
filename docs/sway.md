@@ -52,6 +52,11 @@ Installed (18)
   ✓ sway             21/21  1 package(s) missing: pavucontrol
 ```
 
+The same line names any patch missing from a program built into `/usr/local/bin`
+(`localBuilds` in `internal/modules/sway.go`). It looks for each patch's own
+strings and function names in the binary. A stripped build keeps only the
+strings, so a missing patch known by function name goes unreported there.
+
 > [!NOTE]
 > **`gir1.2-gtklayershell-0.1`, `python3-gi`, `python3-gi-cairo` and `mate-polkit`
 > are the entries that are not probed on `PATH`.** They ship a GObject-introspection

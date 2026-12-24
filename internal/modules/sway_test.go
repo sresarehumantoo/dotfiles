@@ -1,9 +1,13 @@
 package modules
 
 import (
+	"bytes"
+	"debug/elf"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -408,5 +412,96 @@ func TestSwayUninstall(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(calls); string(b) != "--user daemon-reload\n" {
 		t.Errorf("systemctl calls after the unit was removed = %q, want one daemon-reload", b)
+	}
+}
+
+// writeELF writes a minimal ELF file with the given .rodata and .strtab. An
+// empty strtab leaves the section out, as strip does.
+func writeELF(t *testing.T, path, rodata, strtab string) {
+	t.Helper()
+	const names = "\x00.shstrtab\x00.rodata\x00.strtab\x00"
+	data := names + rodata + strtab
+	section := func(name string, typ elf.SectionType, off, size int) elf.Section64 {
+		return elf.Section64{Name: uint32(strings.Index(names, name)), Type: uint32(typ), Off: uint64(64 + off), Size: uint64(size)}
+	}
+	sections := []elf.Section64{
+		{},
+		section(".shstrtab", elf.SHT_STRTAB, 0, len(names)),
+		section(".rodata", elf.SHT_PROGBITS, len(names), len(rodata)),
+	}
+	if strtab != "" {
+		sections = append(sections, section(".strtab", elf.SHT_STRTAB, len(names)+len(rodata), len(strtab)))
+	}
+	header := elf.Header64{
+		Ident:     [elf.EI_NIDENT]byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)},
+		Type:      uint16(elf.ET_EXEC),
+		Machine:   uint16(elf.EM_X86_64),
+		Version:   uint32(elf.EV_CURRENT),
+		Shoff:     uint64(64 + len(data)),
+		Ehsize:    64,
+		Shentsize: 64,
+		Shnum:     uint16(len(sections)),
+		Shstrndx:  1,
+	}
+	var buf bytes.Buffer
+	for _, part := range []any{header, []byte(data), sections} {
+		if err := binary.Write(&buf, binary.LittleEndian, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLostPatches(t *testing.T) {
+	dir := t.TempDir()
+	check := func(what string, want ...string) {
+		t.Helper()
+		if got := lostPatches(dir); !slices.Equal(got, want) {
+			t.Errorf("%s: lostPatches = %q, want %q", what, got, want)
+		}
+	}
+	swaync := filepath.Join(dir, "swaync")
+	waybar := filepath.Join(dir, "waybar")
+	const cover = "layer-shell-cover-other-outputs"
+	const forkExec = "_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"
+
+	check("no local builds")
+
+	writeELF(t, swaync, "system-stats "+cover, "sway_notification_center_control_center_cc_fade_value_cb")
+	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec+"S9_")
+	writeELF(t, filepath.Join(dir, "swayosd-server"), "x", "13SwayosdWindow4fade")
+	check("every patch applied")
+
+	// swaync 0.11 has a fade_animation_value_cb of its own.
+	writeELF(t, swaync, cover, "sway_notification_center_control_center_fade_animation_value_cb")
+	check("two swaync patches lost", "swaync-cc-fade.patch", "swaync-system-stats.patch")
+
+	writeELF(t, swaync, "system-stats "+cover, "")
+	check("stripped with every patch")
+
+	writeELF(t, swaync, cover, "")
+	check("stripped without system-stats", "swaync-system-stats.patch")
+
+	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec)
+	check("stock waybar", "swaync-system-stats.patch", "waybar-onclick-output.patch")
+
+	if err := os.WriteFile(waybar, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check("a wrapper script", "swaync-system-stats.patch")
+}
+
+// The marker table names files in config/sway; one renamed there would send the
+// user looking for a patch that is not in the repo.
+func TestLocalPatchesExist(t *testing.T) {
+	swayScratchHome(t)
+	for _, patches := range localBuilds {
+		for _, p := range patches {
+			if _, err := os.Stat(core.ConfigPath("sway", p.file)); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 }

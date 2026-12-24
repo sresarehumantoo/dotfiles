@@ -1,11 +1,14 @@
 package modules
 
 import (
+	"bytes"
 	"context"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
@@ -393,6 +396,55 @@ func (m SwayModule) Install(ctx context.Context) error {
 	return nil
 }
 
+// localPatch is a patch in config/sway and text found only in a build that has
+// it: a string literal in .rodata, or a function name in .strtab.
+type localPatch struct {
+	file, section, marker string
+}
+
+// localBuilds are the programs built with those patches into /usr/local/bin.
+var localBuilds = map[string][]localPatch{
+	"swaync": {
+		{"swaync-system-stats.patch", ".rodata", "system-stats"},
+		// Not cc_is_open, which the optimizer may inline away: a callback's
+		// address is taken, so it always keeps its symbol.
+		{"swaync-cc-fade.patch", ".strtab", "control_center_cc_fade_value_cb"},
+		{"swaync-cc-per-output.patch", ".rodata", "layer-shell-cover-other-outputs"},
+	},
+	"swayosd-server": {
+		{"swayosd-fade.patch", ".strtab", "SwayosdWindow4fade"},
+	},
+	"waybar": {
+		// forkExec(const string&, const string&); upstream's takes one argument.
+		{"waybar-onclick-output.patch", ".strtab",
+			"_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES9_"},
+	},
+}
+
+// lostPatches returns the patches missing from the local builds in dir. A
+// program not in dir runs from its distro package and needs none.
+func lostPatches(dir string) []string {
+	var lost []string
+	for program, patches := range localBuilds {
+		f, err := elf.Open(filepath.Join(dir, program))
+		if err != nil {
+			continue
+		}
+		for _, p := range patches {
+			section := f.Section(p.section)
+			if section == nil {
+				continue // strip removes .strtab, so the patch may still be there
+			}
+			if data, err := section.Data(); err == nil && !bytes.Contains(data, []byte(p.marker)) {
+				lost = append(lost, p.file)
+			}
+		}
+		f.Close()
+	}
+	slices.Sort(lost)
+	return lost
+}
+
 // swayUserFiles are the machine-local files fuzzel.ini and swayosd's style.css
 // load last. Both programs log an error on every start when one is missing.
 func swayUserFiles() []string {
@@ -533,9 +585,14 @@ func (m SwayModule) Status() core.ModuleStatus {
 	// Surface absent dependencies here, because nothing else will: a missing
 	// swayosd or pavucontrol leaves the links fully healthy while a media key
 	// or a right-click quietly does nothing.
+	var gaps []string
 	if missing := missingSwayPackages(); len(missing) > 0 {
-		st.Extra = fmt.Sprintf("%d package(s) missing: %s",
-			len(missing), strings.Join(missing, ", "))
+		gaps = append(gaps, fmt.Sprintf("%d package(s) missing: %s",
+			len(missing), strings.Join(missing, ", ")))
 	}
+	if lost := lostPatches("/usr/local/bin"); len(lost) > 0 {
+		gaps = append(gaps, "local build without its patch: "+strings.Join(lost, ", "))
+	}
+	st.Extra = strings.Join(gaps, "; ")
 	return st
 }
