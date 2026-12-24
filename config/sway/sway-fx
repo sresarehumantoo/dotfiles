@@ -112,8 +112,8 @@ fx blur_xray disable
 # ── Animations (new in SwayFX 0.6) ─────────────────────────────────────────
 # ⚠ ONE KNOB. There is no easing curve and no per-effect control — this single
 # duration drives open/close, move/resize AND workspace switching. Do not go
-# looking for a bezier. 250 is upstream's recommendation.
-fx animation_duration_ms 250
+# looking for a bezier. 180 matches the panels' fades; upstream recommends 250.
+fx animation_duration_ms 180
 
 # ── Layer surfaces ─────────────────────────────────────────────────────────
 # Namespaces read LIVE from `swaymsg -t get_outputs` under SwayFX (which gains

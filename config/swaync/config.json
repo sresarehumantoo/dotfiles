@@ -30,7 +30,7 @@
   "//4": "animation, transition or opacity option at all, so notifications can",
   "//5": "only blink out instantly. transition-time is swaync's notification",
   "//6": "animation duration in ms; 0 disables it.",
-  "transition-time": 250,
+  "transition-time": 180,
 
   "//7": "Timeouts carried over from the mako config this replaces, which were",
   "//8": "verified by test: normal expires, critical must not. Upstream default",
