@@ -2138,6 +2138,9 @@ class Panel(Gtk.Window):
             self.show_panel()
 
     def show_panel(self):
+        if self.is_open():
+            self.refresh()
+            return
         self.error = None
         self.busy = None
         self.set_expanded(None)

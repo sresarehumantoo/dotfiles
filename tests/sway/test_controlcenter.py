@@ -108,6 +108,18 @@ def panel(cc):
     return p
 
 
+def test_showing_an_open_panel_only_refreshes(cc, panel):
+    panel.show_panel()
+    timers = dict(cc.GLib.timers)
+    panel.refresh.reset_mock()
+
+    panel.show_panel()
+
+    assert cc.GLib.timers == timers
+    panel.nm.subscribe.assert_called_once()
+    panel.refresh.assert_called_once()
+
+
 PSK = 0x100
 EAP = 0x200
 SAE = 0x400
