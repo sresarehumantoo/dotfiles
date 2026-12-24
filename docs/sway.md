@@ -3029,7 +3029,7 @@ surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
 |---|---|
 | click the arrows | previous / next month |
 | scroll wheel | previous / next month, one per notch |
-| touchpad scroll | previous / next month, one per 1.0 of accumulated scroll delta |
+| touchpad scroll, or a virtual pointer that sends no notches | previous / next month, one per 1.0 of accumulated scroll delta |
 | **Shift** + scroll | previous / next **year** |
 | `PageUp` / `PageDown` | previous / next month |
 | `Shift+PageUp/PageDown` | previous / next year |

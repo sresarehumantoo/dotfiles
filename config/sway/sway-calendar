@@ -449,7 +449,8 @@ class Calendar(Gtk.Window):
         self.set_resizable(False)
         self.anchor = anchor
         self._focus_armed = False
-        self._scrolled = 0.0   # touchpad travel not yet worth a flip
+        self._scrolled = 0.0   # smooth travel not yet worth a flip
+        self._notch_time = None
 
         self.today = dt.date.today()
         self.selected = self.today
@@ -658,8 +659,10 @@ class Calendar(Gtk.Window):
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         direction = event.direction
         if direction == Gdk.ScrollDirection.SMOOTH:
-            # GTK sends a wheel notch twice, as UP/DOWN and as a smooth 1.5.
-            if event.get_source_device().get_source() == Gdk.InputSource.MOUSE:
+            # GTK sends a wheel notch twice, as UP/DOWN and then as a smooth 1.5
+            # with the same timestamp.
+            if event.time == self._notch_time:
+                self._notch_time = None
                 return True
             _, _, dy = event.get_scroll_deltas()
             self._scrolled += dy
@@ -669,8 +672,10 @@ class Calendar(Gtk.Window):
             self._scrolled -= step
         elif direction == Gdk.ScrollDirection.DOWN:
             step = 1
+            self._notch_time = event.time
         elif direction == Gdk.ScrollDirection.UP:
             step = -1
+            self._notch_time = event.time
         else:
             return False
         self.flip_year(step) if shift else self.flip_month(step)
