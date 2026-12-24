@@ -78,6 +78,7 @@ strings, so a missing patch known by function name goes unreported there.
 | `config/waybar/config` | `~/.config/waybar/config` |
 | `config/waybar/style.css` | `~/.config/waybar/style.css` |
 | `config/systemd/user/waybar.service` | `~/.config/systemd/user/waybar.service` |
+| `config/systemd/user/swayidle.service` | `~/.config/systemd/user/swayidle.service` |
 | `config/swaync/config.json` | `~/.config/swaync/config.json` |
 | `config/swaync/style.css` | `~/.config/swaync/style.css` |
 | `config/mako/config` | `~/.config/mako/config` |
@@ -243,21 +244,34 @@ The working shape is *reload the running instance, and only start one if none is
 running*, which for waybar is `systemctl --user reload-or-restart waybar.service`.
 
 **A user unit does not see the compositor's environment until it is imported**,
-and separate `exec` lines have no order. So the import, the `reset-failed` (a
-compositor crash leaves waybar at its start limit, and systemd then refuses to
-start it in the next session) and the start are one command:
+and separate `exec` lines have no order. So everything that depends on it is one
+command, in this order:
 
-```
-exec_always sh -c 'systemctl --user import-environment …; systemctl --user reset-failed waybar.service; systemctl --user reload-or-restart waybar.service'
-```
+1. Import the environment, for systemd and for D-Bus activation.
+2. Start swayidle, in the background (below).
+3. Stop the portals an earlier session left behind, so that waybar's first query
+   does not wait on one. A portal started by this session has its `SWAYSOCK` and
+   is left alone, so a reload does not cut off a screen share.
+4. `reset-failed` and start waybar. A compositor crash leaves it at its start
+   limit, and systemd would refuse to start it in the next session.
 
 **swayidle is what locks the session**, on idle, before sleep, and on
 `loginctl lock-session`. It runs with `-w`, so it handles nothing else while one
 of its commands is running: keep them short, or put the slow part in the
 background.
 
+It runs from `swayidle.service`, which restarts it for as long as the compositor
+answers `swaymsg` and gives up once it does not. swayidle exits with status 0 when it
+loses D-Bus as well as at logout, so its exit status cannot tell the two apart.
+The config can be newer than the installed links, so when the unit is missing or
+is not up after a second, sway stops it and runs the same command directly.
+Nothing restarts that one until the next reload. A session that already has a
+swayidle keeps it. Change the timeouts in both `config/sway/config` and the unit;
+a test fails when they differ.
+
 **`poweralertd`** gives the low battery warning, on machines that have it. It is
-started only if it is not already running, because it survives a logout.
+started only if it is not already running, because it survives a logout. Its
+Debian package also has a user unit of its own; see *Notifications*.
 
 ## The bar shows almost no numbers, on purpose
 
@@ -273,7 +287,7 @@ re-adding percentages, note what each removal bought:
 - **Volume is icon-only.** Same reasoning; the glyph still carries muted-or-not,
   which is the part you read at a glance.
 - **Network is icon-only.** The glyph is a signal-strength ramp; SSID, address
-  and dBm are one hover away, and the picker is one **middle**-click away (see
+  and dBm are one hover away, and the picker is one click away (see
   *The wifi picker*). Two modules share the job: waybar's `network`, pinned to
   `wl*`, draws wifi and hides otherwise, and `custom/network`
   (`sway-network`, sysfs and `ip` only) draws a wired link and the offline
@@ -3122,14 +3136,21 @@ exec_always makoctl reload || mako
 > mako config present at all, every notification stays on screen until clicked.
 > `config/mako/config` exists primarily to fix that.
 
-If your distro packages `waybar.service` / `mako.service` / `swaync.service` as
+If your distro packages `mako.service` / `swaync.service` as
 `WantedBy=graphical-session.target`, mask them: that target is reached by GNOME
-too, so they fire and fail on every GNOME login. Sway launches all three itself
-via `exec_always`:
+too, so they fire and fail on every GNOME login. Sway starts the daemon itself:
 
 ```bash
-systemctl --user mask waybar.service mako.service swaync.service
+systemctl --user mask mako.service swaync.service
 ```
+
+Debian's `poweralertd.service` starts in GNOME sessions the same way. It works
+there, so you get its battery notifications beside GNOME's own; mask it too if
+you do not want both. Sway runs the program directly and does not need the unit.
+
+⚠ **Do not mask `waybar.service`.** Sway starts the bar through that unit. The
+one linked from this repo replaces the packaged one and has no `[Install]`
+section, so GNOME does not start it.
 
 ## One destination: a readout left-clicks to the surface that can operate it
 
