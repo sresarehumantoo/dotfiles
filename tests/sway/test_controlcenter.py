@@ -134,6 +134,7 @@ def test_ap_security(cc, rsn, wpa, flags, expected):
     (PSK, "hunter22", {"key-mgmt": "wpa-psk", "psk": "hunter22"}),
     (PSK | SAE, "hunter22", {"key-mgmt": "wpa-psk", "psk": "hunter22"}),
     (SAE, "hunter22", {"key-mgmt": "sae", "psk": "hunter22"}),
+    (OWE, None, {"key-mgmt": "owe"}),
     (0, None, None),
 ])
 def test_new_profile_key_management(cc, panel, rsn, psk, security):

@@ -2841,6 +2841,10 @@ class Panel(Gtk.Window):
                 "key-mgmt": GLib.Variant("s", "sae" if kind == "sae" else "wpa-psk"),
                 "psk": GLib.Variant("s", psk),
             }
+        elif kind == "owe":
+            settings["802-11-wireless-security"] = {
+                "key-mgmt": GLib.Variant("s", "owe"),
+            }
         self._begin(ap["ssid_raw"], "Connecting to %s" % ap["ssid"])
         self.nm.add_and_activate(settings, dev, ap["path"], self._done)
 
