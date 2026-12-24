@@ -349,6 +349,10 @@ func TestRemoveLegacyScriptsKeepsCurrentLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	retired := filepath.Join(home, ".local", "bin", "sway-quickpanel")
+	// On macOS the module links nothing, so nothing has made the directory.
+	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(core.ConfigPath("sway", "sway-quickpanel"), retired); err != nil {
 		t.Fatal(err)
 	}
