@@ -247,7 +247,7 @@
 
     "mpris": {
       "image-size": 60,
-      "blur-image": false
+      "blur": false
     },
 
     "//28": "Shows apps that have suppressed notifications, with a way to clear",
