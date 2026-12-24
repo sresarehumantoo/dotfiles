@@ -449,12 +449,15 @@ def restore(order):
     w1, and so on. Without it they reinsert wherever focus happens to be and the
     row comes back shuffled.
     """
+    focused = focused_window()
     prev = None
     for cid in order:
         if prev:
             swaymsg(f"[con_id={prev}]", "focus", parse=False)
         swaymsg(f"[con_id={cid}]", "floating", "disable", parse=False)
         prev = cid
+    if focused:
+        swaymsg(f"[con_id={focused}]", "focus", parse=False)
 
 
 # ── the mode itself ───────────────────────────────────────────────────────
@@ -731,6 +734,16 @@ EVENTS = ("new", "close", "move", "focus", "floating", "reload",
           "unspecified")        # the only change an `output` event reports
 
 
+def recover():
+    """Put back what a daemon that died in monocle left floated and shadowed."""
+    left = read_state()
+    here = focused_workspace()
+    for ws_name in left:
+        disable(ws_name)
+    if left and here:
+        swaymsg("workspace", "--no-auto-back-and-forth", here, parse=False)
+
+
 def serve():
     pidfile = os.path.join(runtime_dir(), "server.pid")
     try:
@@ -742,7 +755,7 @@ def serve():
     with open(pidfile, "w") as f:
         f.write(str(os.getpid()))
 
-    write_state({})
+    recover()
 
     def bye(*_):
         try:

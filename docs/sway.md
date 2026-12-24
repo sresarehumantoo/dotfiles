@@ -1754,6 +1754,13 @@ workspace its window is on):
 > raises, and sway does not raise the window it focuses when you switch to a
 > workspace. Measured: the arrival covered the window that had the keyboard.
 
+### A daemon that dies in monocle is cleaned up after
+
+The state file outlives the daemon, so the next one starts by tiling whatever it
+still lists and handing the focus keys back. `restore()` has to move the focus to
+rebuild the row in order, and puts it back where it was at the end, which also
+keeps the shown window focused when you leave with `$mod+m`.
+
 ### Every window is floated, not just the one on show
 
 Floating removes a window from the tiling tree, and `floating disable` reinserts

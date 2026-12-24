@@ -222,6 +222,19 @@ def test_reload_without_monocle_leaves_the_bindings_alone(sway, serve):
     assert sway.binds == CONFIG_BINDS
 
 
+def test_restarted_daemon_puts_back_what_the_last_one_left(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    monocle.enable("1")
+    sway.visit("2", None)
+    sway.open(8)
+    serve()
+    assert monocle.read_state() == {}
+    assert sway.floating() == set()
+    assert sway.binds == CONFIG_BINDS
+    assert (sway.workspace, sway.focus) == ("2", 8)
+
+
 def test_window_moved_in_joins_without_taking_the_focus_and_floats_on_the_visit(
         monocle, sway, serve):
     sway.open(1)
@@ -279,3 +292,11 @@ def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, swa
     serve(lambda: monocle.enable("1"), lambda: sway.visit("2", None),
           lambda: sway.rect(2).update(height=900), {"change": "unspecified"})
     assert sway.windows[2]["ws"] == "1"
+
+
+def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    monocle.enable("1")
+    monocle.disable("1")
+    assert sway.focus == 3
