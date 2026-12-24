@@ -642,8 +642,8 @@ def sync(ws_name, entry):
         shown = arrived[-1]
     elif entry["shown"] not in order:
         shown = order[0]
-    elif focused in order:
-        shown = focused
+    elif focused in [n["id"] for n in windows_on(ws_name)]:
+        shown = focused         # the visit to an arrival still tiled
     else:
         shown = entry["shown"]
 
@@ -692,10 +692,8 @@ def step(direction):
     j = (i - 1 if direction in BACKWARD else i + 1) % len(order)
     entry["shown"] = order[j]
     state[ws] = entry
-    # Shown before it is recorded: the daemon takes a recorded window that does
-    # not have the focus yet as one the user has just left.
-    show(ws, order[j])
     write_state(state)
+    show(ws, order[j])
 
 
 def shift(direction):

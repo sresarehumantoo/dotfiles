@@ -280,12 +280,19 @@ def test_window_moved_out_goes_back_to_tiling(monocle, sway, serve):
     assert monocle.read_state()["1"]["order"] == [1, 3]
 
 
-def test_step_continues_from_the_window_the_user_focused(monocle, sway, serve):
+def test_focus_event_from_an_earlier_step_does_not_undo_a_later_one(monocle, sway, serve):
     for cid in (1, 2, 3):
         sway.open(cid)
-    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1), window("focus", 1))
-    monocle.step("right")
-    assert sway.focus == 2
+
+    def second_step_recorded_but_not_focused_yet():
+        sway.focus = 1
+        state = monocle.read_state()
+        state["1"]["shown"] = 2
+        monocle.write_state(state)
+
+    serve(lambda: monocle.enable("1"), second_step_recorded_but_not_focused_yet,
+          window("focus", 1))
+    assert monocle.read_state()["1"]["shown"] == 2
 
 
 def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, sway, serve):

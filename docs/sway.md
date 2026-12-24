@@ -1738,8 +1738,6 @@ workspace its window is on):
   is floated when you step to it, or when you visit the workspace and sway
   focuses it.
 - A **window that leaves** for another workspace is tiled there.
-- A **stacked window you focus some other way** becomes the shown one, so the
-  next step continues from it.
 
 > [!CAUTION]
 > **Never place a window on a workspace that is not on screen.** `move absolute
