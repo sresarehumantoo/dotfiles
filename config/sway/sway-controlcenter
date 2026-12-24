@@ -2,8 +2,8 @@
 """sway-controlcenter -- wifi, bluetooth, sound and brightness for sway.
 
 Linked to ~/.local/bin/sway-controlcenter by modules/sway.go. Opened by
-MIDDLE-CLICKING the network or volume readout in waybar, from the control
-center's wifi button, or with $mod+i.
+LEFT-CLICKING the network, volume or Bluetooth readout in waybar, from swaync's
+wifi or Bluetooth button, or with $mod+i.
 
 WHAT THIS IS -- the Quick Settings half of the desktop. Windows 11 and macOS
 both settle on TWO surfaces rather than one: a control surface carrying the
@@ -15,13 +15,12 @@ became the plan. That is why the NetworkManager machinery below is so much
 larger than the audio machinery: wifi is a list of things you act on, sound and
 brightness are two numbers and a short list of outputs.
 
-WHY MIDDLE-CLICK AND NOT LEFT -- every status readout in this bar left-clicks to
-the swaync control center, and that is a rule rather than a set of separate
-choices: the bar shows almost no numbers, so it only works if they live one
-PREDICTABLE click away.
+WHY LEFT-CLICK: a readout in this bar left-clicks to the surface that can
+operate it, and swaync moved to the middle button on the ones this panel does.
 
-    network     left -> swaync   middle -> here   right -> nm-connection-editor
-    pulseaudio  left -> swaync   middle -> here   right -> pavucontrol
+    network     left -> here   middle -> swaync   right -> nm-connection-editor
+    pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
+    bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
 WHY IT EXISTS -- three separate gaps, each of which used to mean leaving the
 desktop's own surfaces:
@@ -199,8 +198,8 @@ I_IP4 = "org.freedesktop.NetworkManager.IP4Config"
 I_PROPS = "org.freedesktop.DBus.Properties"
 I_OBJMGR = "org.freedesktop.DBus.ObjectManager"
 
-# NMDeviceType. All five below were confirmed against this box's live device
-# list rather than taken from the header.
+# NMDeviceType, confirmed against this box's live device list rather than taken
+# from the header.
 #
 # WARNING: DEVICETYPE IS THE ONLY SAFE FILTER, AND BOTH OBVIOUS ALTERNATIVES ARE
 # WRONG HERE. This machine runs docker, so NetworkManager manages nine bridges
@@ -214,19 +213,12 @@ I_OBJMGR = "org.freedesktop.DBus.ObjectManager"
 # real ethernet port is 1.
 DEV_ETHERNET = 1
 DEV_WIFI = 2
-DEV_BRIDGE = 13
 DEV_TUN = 16
-DEV_VETH = 20
 DEV_WIREGUARD = 29
 
 # NMDeviceState -- only the ones this panel distinguishes.
-DEV_STATE_UNMANAGED = 10
 DEV_STATE_UNAVAILABLE = 20
-DEV_STATE_DISCONNECTED = 30
-DEV_STATE_NEED_AUTH = 60
 DEV_STATE_ACTIVATED = 100
-DEV_STATE_DEACTIVATING = 110
-DEV_STATE_FAILED = 120
 
 # NMActiveConnectionState
 ACT_ACTIVATING = 1
@@ -266,22 +258,7 @@ SEC_ENTERPRISE = SEC_KEY_MGMT_802_1X | SEC_KEY_MGMT_EAP_SUITE_B
 # actually renders with (IosevkaTermNerdFont-Regular) before being used -- the
 # battery ramp in config/waybar/config carries the same warning.
 #
-# The four-step wifi ramp is byte-identical to the one in config/waybar/config,
-# and deliberately so: the bar's glyph and this panel's row for the same network
-# must never disagree about how strong the signal is. Percentage buckets are
-# therefore also the same -- 4 icons over 0-100, i.e. [0-24] [25-49] [50-74]
-# [75-100].
-#
-# ⚠ THE ROWS NO LONGER USE THIS RAMP -- SignalIcon draws theirs. It is kept
-# because the BUCKET BOUNDARIES must stay shared with the bar (see
-# signal_level), and because a glyph is still the right tool for anything that
-# cannot draw. The measurements that moved the rows off it are in SignalIcon's
-# docstring; the short version is that these four glyphs are one cone whose fill
-# height changes, which cannot be counted at 15px, and the bar does not need to
-# count -- it shows one network.
-ICON_WIFI = ["\U000f091f", "\U000f0922", "\U000f0925", "\U000f0928"]
-ICON_WIFI_OFF = "\U000f092e"     # md-wifi_off
-ICON_WIFI_NONE = "\U000f092b"    # md-wifi_strength_alert_outline
+# Wifi strength has no glyph here: SignalIcon draws it.
 ICON_LOCK = "\U000f033e"         # md-lock
 ICON_ETHERNET = "\U000f0200"     # md-ethernet
 ICON_VPN = "\U000f099d"          # md-shield_lock
@@ -708,12 +685,6 @@ def signal_level(strength):
     calls three-quarters strong has to be three-quarters strong here too.
     """
     return min(3, max(0, int(strength)) * 4 // 100)
-
-
-def wifi_icon(strength):
-    """The bar's font ramp. Kept for the buckets and for any caller that needs
-    a glyph rather than a widget -- the rows draw theirs (see SignalIcon)."""
-    return ICON_WIFI[signal_level(strength)]
 
 
 def band_label(freq_mhz):
@@ -1371,7 +1342,6 @@ class Audio:
         self.muted = False
         self.ok = False
         self._cmd = AsyncCommand()
-        self._scrubbing = False
 
     # -- reads ---------------------------------------------------------------
     def refresh_sinks(self, done):

@@ -457,8 +457,9 @@ answer that click with the mini menu, in place.
 
 The rule did not go away, it changed axis; see *One destination*, below.
 
-    network     left -> swaync   middle -> here   right -> nm-connection-editor
-    pulseaudio  left -> swaync   middle -> here   right -> pavucontrol
+    network     left -> here   middle -> swaync   right -> nm-connection-editor
+    pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
+    bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
 ⚠ **`$mod+n` was already the control center**, which is why the key is `i`.
 
@@ -884,7 +885,7 @@ opens `blueman-manager`.
 
 ### ⚠ The bar's tooltip draws over the panel, and that is an accepted trade
 
-Middle-clicking leaves the pointer on the network glyph, so waybar's tooltip
+Clicking leaves the pointer on the network glyph, so waybar's tooltip
 appears, and a GTK tooltip is its own surface, not confined to the bar's height,
 so it lands over the panel's top-right and covers the Wi-Fi switch until the
 pointer moves. This is the same artifact recorded for `custom/notification` in
