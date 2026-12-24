@@ -1053,21 +1053,36 @@ service files and the systemd units, and they are the fallback if
 ### Rebuilding
 
 ```bash
+scripts/sway/build.sh swaync
+~/projects/sway-migration/staged/swaync-0.11.0/install.sh          # lists what it would replace
+sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
+```
+
+`build.sh` builds a pinned upstream commit in a `debian:trixie` container and
+stages the result; it never installs. It applies every
+`config/sway/<component>-*.patch` and stops if one does not apply. It then looks
+for a string from each patch in the finished binary and stops if one is absent.
+That check is there because a swaync rebuilt by hand for the per-output patch
+left out `system-stats` and the fade, and nothing said so: swaync skips a
+widget it does not know, and a missing fade is easy not to notice. A new patch
+file needs an entry in the component's `markers` list, or the build refuses to
+start compiling.
+
+`BUILDINFO` in the staged directory records the source commit, the sha256 of
+each patch and the version of every package in the build image. `install.sh`
+checks `SHA256SUMS`, copies each file it replaces to
+`/var/backups/sway-stack/`, and prints the command that puts them back.
+Restart the program (or log in again) to use the new build.
+
+Not in `build.sh` yet:
+
+```bash
 # swayosd — Rust + meson, needs sassc + libgtk4-layer-shell-dev
 curl -sfLO https://github.com/ErikReider/SwayOSD/archive/refs/tags/v0.3.2.tar.gz
 tar xzf v0.3.2.tar.gz && cd SwayOSD-0.3.2
 patch -p1 < <dotfiles>/config/sway/swayosd-fade.patch
 meson setup build --prefix=/usr/local --buildtype=release && ninja -C build
 sudo install -m0755 build/src/swayosd-{server,client} /usr/local/bin/
-
-# swaync — Vala + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y sway-notification-center
-apt-get source sway-notification-center && cd sway-notification-center-0.11.0
-patch -p1 < <dotfiles>/config/sway/swaync-system-stats.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-fade.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-per-output.patch
-meson setup build --prefix=/usr/local && ninja -C build
-sudo install -m0755 build/src/swaync{,-client} /usr/local/bin/
 
 # waybar — C++ + meson; `apt build-dep` installs the exact Build-Depends
 sudo apt build-dep -y waybar
@@ -1108,6 +1123,13 @@ differential: unpatched renders **2** distinct opacity levels, patched renders
 > here, so it would be inert config. The floor lives in `sway-brightness`.
 
 ### swaync is a local build (0.11.0 + three patches)
+
+To see which patches an installed binary carries (all three strings should
+appear, the stock build has none):
+
+```bash
+strings /usr/local/bin/swaync | grep -oE 'system-stats|cc_is_open|layer-shell-cover-other-outputs' | sort | uniq -c
+```
 
 **`system-stats`** is the cpu/memory/temperature readout that used to be waybar's
 `group/system` drawer. It exists because swaync 0.11 has no widget that can show
