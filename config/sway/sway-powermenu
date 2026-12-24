@@ -13,11 +13,6 @@
 # config/waybar/config, where an earlier edit stripped every icon.
 set -eu
 
-# Keep in step with `set $lock` in config/sway/config — same flags, same
-# color. There is no way to read a sway variable from outside sway, so this
-# is a deliberate duplicate rather than an oversight.
-LOCK='swaylock -f -c 1e1e2e'
-
 choice=$(
     printf '%s\n' \
         '󰌾  Lock' \
@@ -29,8 +24,10 @@ choice=$(
 ) || exit 0
 
 # Match on the trailing word: the leading glyph is presentation only.
+# Keep the swaylock flags in step with `set $lock` in config/sway/config: a
+# sway variable cannot be read from outside sway, so the copy is deliberate.
 case "$choice" in
-*Lock)     exec $LOCK ;;
+*Lock)     exec swaylock -f -c 1e1e2e ;;
 *Logout)   exec swaymsg exit ;;
 *Suspend)  exec systemctl suspend ;;
 *Reboot)   exec systemctl reboot ;;
