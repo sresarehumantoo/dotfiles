@@ -181,6 +181,10 @@ swaymsg -t get_outputs | grep -E 'make|model|serial|Output'
 `$mod` is **Mod4 (Super)**. See [Keybindings](keybindings.md) for the full table
 and the reasoning behind the Alt reservation.
 
+`$mod+Escape` enters the `passthrough` mode, where sway keeps no key but that
+one, so a remote desktop gets its own Super shortcuts. The bar shows the mode
+while it is on.
+
 Notifications and media:
 
 | Key | Action |

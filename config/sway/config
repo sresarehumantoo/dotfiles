@@ -360,6 +360,13 @@ mode "resize" {
 }
 bindsym $mod+r mode "resize"
 
+# Hands every key to the focused window, for a remote desktop that has its own
+# Super bindings. The bar shows the mode; the same key leaves it.
+mode "passthrough" {
+    bindsym $mod+Escape mode "default"
+}
+bindsym $mod+Escape mode "passthrough"
+
 ### Session ---------------------------------------------------------------
 bindsym $mod+Shift+c reload
 bindsym $mod+Shift+e exec swaynag -t warning \
