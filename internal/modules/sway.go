@@ -41,6 +41,10 @@ func (SwayModule) Links() core.LinkSet {
 		// sway box: without it that line fails and there is no bar at all.
 		{Src: core.ConfigPath("systemd", "user", "waybar.service"),
 			Dst: core.XDGTarget("systemd", "user", "waybar.service")},
+		// Restarts swayidle, which locks the session. config/sway/config runs
+		// swayidle itself when this link is missing.
+		{Src: core.ConfigPath("systemd", "user", "swayidle.service"),
+			Dst: core.XDGTarget("systemd", "user", "swayidle.service")},
 		// swaync is the active notification daemon. mako stays installed and
 		// managed as a one-line fallback (see the autostart block in
 		// config/sway/config) — mako cannot animate, which is why it lost.
@@ -509,7 +513,7 @@ func removeEmptyFiles(paths []string) {
 	}
 }
 
-// reloadUserSystemd makes systemd notice waybar.service being linked or removed.
+// reloadUserSystemd makes systemd notice our units being linked or removed.
 //
 // Best-effort and never fatal, deliberately: this runs on boxes where there is
 // no user manager to talk to at all (a container, a chroot, an install done

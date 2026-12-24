@@ -1,13 +1,23 @@
 # Supervises swayidle, which is what locks the session on idle and before sleep:
 # as a bare child of sway, nothing restarts it and the next suspend is unlocked.
+#
+# config/sway/config starts this unit, and runs the same command itself when the
+# unit is missing or does not stay up. Change both together.
 [Unit]
 Description=swayidle (idle lock, lock before sleep)
 Documentation=man:swayidle(1)
-StartLimitIntervalSec=30
-StartLimitBurst=5
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# swayidle exits 0 when it loses D-Bus as well as when the compositor goes away,
+# so the exit status cannot decide a restart. This does: with no compositor to
+# answer, the unit stops instead of being retried after logout.
+ExecCondition=/usr/bin/env swaymsg -q -t get_version
+# swayidle started while D-Bus or logind is down runs without its sleep and lock
+# events and never picks them up later. Wait for logind, but not forever: locking
+# on idle works without it.
+ExecStartPre=-/usr/bin/env timeout 30 sh -c 'until busctl --system get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited; do sleep 1; done'
 ExecStart=/usr/bin/env swayidle -w \
     timeout 600 'swaylock -f -c 1e1e2e' \
     timeout 900 'swaymsg "output * power off"' \
@@ -15,8 +25,10 @@ ExecStart=/usr/bin/env swayidle -w \
     lock 'swaylock -f -c 1e1e2e' \
     before-sleep 'swaylock -f -c 1e1e2e' \
     after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &'
-Restart=on-failure
-RestartSec=1s
+Restart=always
+# Longer than the second config/sway/config waits before it checks for swayidle,
+# so a unit that keeps failing is not mistaken for one that is up.
+RestartSec=2s
 # swaylock runs in this unit's cgroup. Killing it with swayidle would leave the
 # session locked with nothing to type the password into.
 KillMode=process
