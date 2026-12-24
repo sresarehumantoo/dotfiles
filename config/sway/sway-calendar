@@ -439,6 +439,7 @@ class Calendar(Gtk.Window):
         self.set_resizable(False)
         self.anchor = anchor
         self._focus_armed = False
+        self._scrolled = 0.0   # touchpad travel not yet worth a flip
 
         self.today = dt.date.today()
         self.selected = self.today
@@ -578,6 +579,7 @@ class Calendar(Gtk.Window):
         # this the second and later opens would inherit an already-armed flag and
         # die on the same spurious post-map focus-out the first open dodged.
         self._focus_armed = False
+        self._scrolled = 0.0
         GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self.show_all()
 
@@ -643,11 +645,15 @@ class Calendar(Gtk.Window):
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         direction = event.direction
         if direction == Gdk.ScrollDirection.SMOOTH:
-            # Touchpads deliver SMOOTH with deltas; a tiny dy is noise, not a flip.
-            _, _, dy = event.get_scroll_deltas()
-            if abs(dy) < 0.1:
+            # GTK sends a wheel notch twice, as UP/DOWN and as a smooth 1.5.
+            if event.get_source_device().get_source() == Gdk.InputSource.MOUSE:
                 return True
-            step = 1 if dy > 0 else -1
+            _, _, dy = event.get_scroll_deltas()
+            self._scrolled += dy
+            step = int(self._scrolled)
+            if not step:
+                return True
+            self._scrolled -= step
         elif direction == Gdk.ScrollDirection.DOWN:
             step = 1
         elif direction == Gdk.ScrollDirection.UP:
