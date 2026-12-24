@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -256,6 +257,31 @@ func TestSwayLinkSourcesAllExist(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(repo, rel)); err != nil {
 			t.Errorf("SwayModule links %s but that source does not exist: %v\n"+
 				"\ta dangling link here means the config that depends on it fails silently", rel, err)
+		}
+	}
+}
+
+func TestUnitsStartedBySwayAreLinked(t *testing.T) {
+	config, err := os.ReadFile(filepath.Join("..", "..", "config", "sway", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := (SwayModule{}).Links()
+	if links == nil {
+		t.Skip("sway links nothing here")
+	}
+	linked := map[string]bool{}
+	for _, link := range links {
+		linked[link.Dst] = true
+	}
+	units := regexp.MustCompile(`(?m)^[^#\n]*systemctl --user (?:start|reload-or-restart) ([\w-]+\.service)`).
+		FindAllStringSubmatch(string(config), -1)
+	if len(units) == 0 {
+		t.Fatal("config/sway/config starts no unit")
+	}
+	for _, m := range units {
+		if !linked[core.XDGTarget("systemd", "user", m[1])] {
+			t.Errorf("config/sway/config starts %s, which the module does not link", m[1])
 		}
 	}
 }
