@@ -415,7 +415,30 @@ func ensureEmptyFiles(paths []string) {
 	}
 }
 
-// reloadUserSystemd makes systemd notice a newly linked waybar.service.
+// removeEmptyFiles undoes ensureEmptyFiles, keeping any file with content.
+func removeEmptyFiles(paths []string) {
+	for _, p := range paths {
+		if err := core.CheckTarget(p); err != nil {
+			core.Warn("not removing %q: %v", p, err)
+			continue
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 0 {
+			continue
+		}
+		if core.DryRun {
+			core.Changed("would remove empty %s", p)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			core.Warn("could not remove %s: %v", p, err)
+			continue
+		}
+		core.Changed("removed empty %s", p)
+	}
+}
+
+// reloadUserSystemd makes systemd notice waybar.service being linked or removed.
 //
 // Best-effort and never fatal, deliberately: this runs on boxes where there is
 // no user manager to talk to at all (a container, a chroot, an install done
@@ -475,6 +498,8 @@ func (m SwayModule) Uninstall(ctx context.Context) error {
 	if err := m.Links().Remove(); err != nil {
 		return err
 	}
+	removeEmptyFiles(swayUserFiles())
+	m.reloadUserSystemd(ctx)
 	core.Ok("sway config uninstalled")
 	return nil
 }

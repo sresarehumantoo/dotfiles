@@ -360,3 +360,53 @@ func TestRemoveLegacyScriptsKeepsCurrentLinks(t *testing.T) {
 		t.Errorf("retired link %s was not removed", retired)
 	}
 }
+
+func TestSwayUninstall(t *testing.T) {
+	home := swayScratchHome(t)
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	// Records a call only once the unit link is gone: a reload before that
+	// leaves the unit loaded.
+	fake := "#!/bin/sh\n[ -L \"$XDG_CONFIG_HOME/systemd/user/waybar.service\" ] || echo \"$*\" >> '" + calls + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	m := SwayModule{}
+	if err := m.Links().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	ensureEmptyFiles(swayUserFiles())
+	empty := filepath.Join(home, ".config", "fuzzel", "fuzzel.user.ini")
+	edited := filepath.Join(home, ".config", "swayosd", "style.user.css")
+	if err := os.WriteFile(edited, []byte("window { margin: 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	core.DryRun = true
+	err := m.Uninstall(t.Context())
+	core.DryRun = false
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(empty); err != nil {
+		t.Errorf("dry run removed %s", empty)
+	}
+	if b, err := os.ReadFile(calls); err == nil {
+		t.Errorf("dry run called systemctl: %q", b)
+	}
+
+	if err := m.Uninstall(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(empty); !os.IsNotExist(err) {
+		t.Errorf("empty %s left behind", empty)
+	}
+	if b, _ := os.ReadFile(edited); string(b) != "window { margin: 0; }\n" {
+		t.Errorf("edited %s was changed: %q", edited, b)
+	}
+	if b, _ := os.ReadFile(calls); string(b) != "--user daemon-reload\n" {
+		t.Errorf("systemctl calls after the unit was removed = %q, want one daemon-reload", b)
+	}
+}
