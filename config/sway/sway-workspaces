@@ -43,9 +43,11 @@ Runs as a resident server from `exec_always` in config/sway/config.
 
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 APP_ID = "sway-workspaces"
@@ -61,8 +63,6 @@ STEP = 0.035
 # A jump of one workspace is not a journey — animating 4->5 just adds latency
 # to the common case. Only sweep when there is something to sweep through.
 MIN_JUMP = 2
-# Bound the sweep so a 1->9 jump cannot outlast a fast second keypress.
-MAX_STEPS = 8
 
 
 def runtime_dir():
@@ -264,8 +264,20 @@ class Row:
         if abs(cur - prev) < MIN_JUMP:
             return []
         step = 1 if cur > prev else -1
-        p = list(range(prev + step, cur, step))
-        return p[:MAX_STEPS]
+        return list(range(prev + step, cur, step))
+
+
+def read_ahead(stream, events, jumps):
+    """Queue sway's events, with one token in `jumps` per focus change among them."""
+    for line in stream:
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if evt.get("change") == "focus":
+            jumps.put(True)
+        events.put(evt)
+    events.put(None)
 
 
 def main():
@@ -317,15 +329,11 @@ def main():
         ["swaymsg", "-t", "subscribe", "-m", '["workspace", "output"]'],
         stdout=subprocess.PIPE, text=True)
 
-    for line in sub.stdout:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            evt = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    events, jumps = queue.SimpleQueue(), queue.SimpleQueue()
+    threading.Thread(target=read_ahead, args=(sub.stdout, events, jumps),
+                     daemon=True).start()
 
+    for evt in iter(events.get, None):
         # ⚠ TAKE THE JUMP FROM THE EVENT, NOT FROM POLLED STATE. Refreshing
         # from sway first and then comparing looks equivalent and is not: sway
         # emits `init` before `focus` when the target workspace did not exist
@@ -336,6 +344,7 @@ def main():
         # are authoritative and immune to that ordering.
         prev = cur = None
         if evt.get("change") == "focus":
+            jumps.get()
             cur = (evt.get("current") or {}).get("num")
             prev = (evt.get("old") or {}).get("num")
 
@@ -346,12 +355,19 @@ def main():
             if steps:
                 row.arriving = True
             for n in steps:
+                # ⚠ Only a newer FOCUS event ends the sweep. Leaving an empty
+                # workspace also queues an `empty` event right behind the jump,
+                # and stopping for that would lose most sweeps.
+                if not jumps.empty():
+                    break
                 row.trail = n
                 row.paint()
                 time.sleep(STEP)
             row.trail = None
-            row.arriving = False
 
+        # With a jump still waiting the destination stays dark: its sweep has
+        # yet to play.
+        row.arriving = not jumps.empty()
         row.paint()
 
     bye()

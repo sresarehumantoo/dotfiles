@@ -1928,9 +1928,12 @@ Two bugs found by measuring, both of which look correct in the source:
 Other things that are deliberate: the trail is **weaker than focused and is not
 grown** (giving it the focused chip's padding reflowed the row nine times per
 jump, and the bar visibly convulsed); `MIN_JUMP` means an adjacent switch does
-not animate, so the common case pays no latency; and the server guards itself
-with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches the `sh -c`
-that launches it, the same self-match trap recorded at `exec autotiling`.
+not animate, so the common case pays no latency; a sweep is abandoned as soon as
+another focus change is waiting, so a burst of jumps plays only the last one
+(five quick jumps settle in about 250 ms, down from 1250 ms); and the server
+guards itself with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches
+the `sh -c` that launches it, the same self-match trap recorded at `exec
+autotiling`.
 
 Verify by capturing frames, since 52 ms/frame is fast enough to sample a 245 ms
 sweep:
