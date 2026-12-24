@@ -392,6 +392,36 @@ After linking, the shell module auto-generates zsh completions for dfinstall and
 
 ---
 
+## powershell
+
+**File:** `modules/powershell.go`
+
+PowerShell 7 (`pwsh`) on Linux and macOS, with the profile and Oh My Posh theme that
+`bootstrap/windows-setup.ps1` sets up on Windows. Symlinks `config/powershell/profile.ps1`
+to `$XDG_CONFIG_HOME/powershell/Microsoft.PowerShell_profile.ps1` and installs Oh My Posh
+to `~/.local/bin/oh-my-posh`.
+
+The whole module no-ops when `pwsh` isn't on `PATH`, including `Status()`. dfinstall does
+not install pwsh itself: use Microsoft's package repository on Linux or
+`brew install --cask powershell` on macOS, then run `dfinstall install powershell`.
+
+- **Oh My Posh is pinned** to the same release as the Windows bootstrap (`ohMyPoshTag`,
+  which a test keeps equal to `$OhMyPoshTag`), with each platform's sha256 from that
+  release's `checksums.txt`. Both platforms render one theme, and Oh My Posh has dropped
+  theme options between releases, so a newer brew build is not used. To bump it, change
+  both pins and the hashes together.
+- **Only the profile is linked.** pwsh does not resolve a symlinked `$PROFILE`, so
+  `$PSScriptRoot` is `~/.config/powershell`; the profile finds `readline.ps1`,
+  `aliases.ps1` and `prompt.ps1` through the link's target instead.
+- **The profile puts `~/.local/bin` first on `PATH`.** pwsh does not read the zsh
+  config, and a macOS GUI terminal starts it with only `/usr/bin:/bin`.
+- Machine-specific additions go in `profile.local.ps1` beside the link, which dfinstall
+  does not manage.
+
+**Status:** Checks 1 symlink. Shows `oh-my-posh not installed` when the binary is missing.
+
+---
+
 ## devtools
 
 **File:** `modules/devtools.go`
