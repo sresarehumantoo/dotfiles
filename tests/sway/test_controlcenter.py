@@ -120,6 +120,16 @@ def test_showing_an_open_panel_only_refreshes(cc, panel):
     panel.refresh.assert_called_once()
 
 
+def test_hiding_clears_the_typed_password(cc, panel):
+    panel.show_panel()
+    panel.hide_panel()
+    for box in panel.wifi_groups:
+        for row in box.get_children():
+            row.entry.set_text.assert_called_once_with("")
+            row.entry.set_visibility.assert_called_once_with(False)
+            row.eye.set_label.assert_called_once_with(cc.ICON_EYE)
+
+
 PSK = 0x100
 EAP = 0x200
 SAE = 0x400

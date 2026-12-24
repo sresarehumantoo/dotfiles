@@ -566,6 +566,9 @@ For the same reason **the open row survives its network dropping out of a scan**
 a weak AP comes and goes between scans, and without that the row you are typing
 into vanishes mid-word.
 
+Hiding the panel is the exception: it clears a typed password and turns the
+reveal toggle back off, since the rows live as long as the server does.
+
 ### One click connects; it does not merely open the row
 
 Expanding first would put a second click in front of the only thing anyone opens

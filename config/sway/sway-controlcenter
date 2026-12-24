@@ -1860,6 +1860,11 @@ class Row(Gtk.Box):
         self.icon.set_text(glyph)
         self.icon.show()
 
+    def clear_password(self):
+        self.entry.set_text("")
+        self.entry.set_visibility(False)
+        self.eye.set_label(ICON_EYE)
+
     def _toggle_visibility(self, _b):
         shown = not self.entry.get_visibility()
         self.entry.set_visibility(shown)
@@ -2188,6 +2193,9 @@ class Panel(Gtk.Window):
         self.nm.unsubscribe()
         self.bt.unsubscribe()
         self.bt.stop_discovery()
+        for box in self.wifi_groups:
+            for row in box.get_children():
+                row.clear_password()
         for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll"):
             source = getattr(self, attr)
             if source:
