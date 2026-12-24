@@ -430,6 +430,8 @@ bindsym --locked XF86AudioPrev         exec playerctl previous
 ### Screenshots -----------------------------------------------------------
 bindsym Print       exec grim -g "$(slurp)" - | wl-copy
 bindsym Shift+Print exec grim - | wl-copy
+# Region into swappy to annotate, on machines that have it.
+bindsym $mod+Print  exec command -v swappy >/dev/null && region=$(slurp) && grim -g "$region" - | swappy -f -
 
 ### Window rules ----------------------------------------------------------
 # Float dialogs rather than tiling them — mouse-friendliness again.
