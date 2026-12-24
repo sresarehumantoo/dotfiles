@@ -305,3 +305,58 @@ func TestEnsureEmptyFiles(t *testing.T) {
 		t.Errorf("existing user file rewritten: %q", b)
 	}
 }
+
+// Install links the current scripts and then removes the legacy ones, so a name
+// in both lists is linked and deleted in the same run.
+func TestSwayLegacyScriptsAreNotLinked(t *testing.T) {
+	linked := map[string]bool{}
+	for _, link := range (SwayModule{}).Links() {
+		linked[link.Dst] = true
+	}
+	for _, name := range swayLegacyScripts {
+		if linked[core.HomeTarget(".local", "bin", name)] {
+			t.Errorf("%s is in swayLegacyScripts but Links() still installs it", name)
+		}
+	}
+}
+
+// swayScratchHome points every path the module writes at a temporary home, and
+// its link sources at this checkout. It returns the home.
+func swayScratchHome(t *testing.T) string {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Skip("cannot locate source file")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("DOTFILES", filepath.Join(filepath.Dir(thisFile), "..", ".."))
+	core.ResetDotfilesDir()
+	t.Cleanup(core.ResetDotfilesDir)
+	return home
+}
+
+func TestRemoveLegacyScriptsKeepsCurrentLinks(t *testing.T) {
+	home := swayScratchHome(t)
+	m := SwayModule{}
+	if err := m.Links().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	retired := filepath.Join(home, ".local", "bin", "sway-quickpanel")
+	if err := os.Symlink(core.ConfigPath("sway", "sway-quickpanel"), retired); err != nil {
+		t.Fatal(err)
+	}
+
+	m.removeLegacyScripts()
+
+	for _, link := range m.Links() {
+		if state := link.Check(); state != "ok" {
+			t.Errorf("%s is %s after removeLegacyScripts", link.Dst, state)
+		}
+	}
+	if _, err := os.Lstat(retired); !os.IsNotExist(err) {
+		t.Errorf("retired link %s was not removed", retired)
+	}
+}

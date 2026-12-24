@@ -149,9 +149,6 @@ var swayLegacyScripts = []string{
 	// Replaced by sway-controlcenter (2026-09-05): its volume and brightness
 	// sliders duplicated swaync's, and the panel it opened is now a section.
 	"sway-quickpanel",
-	// Renamed to sway-controlcenter (2026-09-05) when the wifi picker grew
-	// sound and brightness and stopped being about the network.
-	"sway-network",
 }
 
 // swayPackages is the desktop this repo's sway config actually describes.
