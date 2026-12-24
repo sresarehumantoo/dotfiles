@@ -101,7 +101,7 @@ func (SwayModule) Links() core.LinkSet {
 		{Src: core.ConfigPath("sway", "sway-monocle"), Dst: core.HomeTarget(".local", "bin", "sway-monocle")},
 
 		// The Quick Settings surface: wifi, bluetooth, sound and brightness, behind a
-		// MIDDLE click on the bar's network or volume glyph and $mod+i. It
+		// left click on the bar's network or volume glyph and $mod+i. It
 		// REPLACED sway-quickpanel, whose sliders duplicated swaync's — see
 		// swayLegacyScripts for the stale links that retirement leaves behind.
 		// Talks to NetworkManager over D-Bus rather than shelling out to nmcli,
