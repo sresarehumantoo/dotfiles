@@ -407,7 +407,7 @@ bindsym --locked XF86AudioNext         exec playerctl next
 bindsym --locked XF86AudioPrev         exec playerctl previous
 
 ### Screenshots -----------------------------------------------------------
-bindsym Print       exec grim -g "$(slurp)" - | wl-copy
+bindsym Print       exec region=$(slurp) && grim -g "$region" - | wl-copy
 bindsym Shift+Print exec grim - | wl-copy
 
 ### Window rules ----------------------------------------------------------
