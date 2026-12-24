@@ -1,11 +1,14 @@
 package modules
 
 import (
+	"bytes"
 	"context"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
@@ -101,7 +104,7 @@ func (SwayModule) Links() core.LinkSet {
 		{Src: core.ConfigPath("sway", "sway-monocle"), Dst: core.HomeTarget(".local", "bin", "sway-monocle")},
 
 		// The Quick Settings surface: wifi, bluetooth, sound and brightness, behind a
-		// MIDDLE click on the bar's network or volume glyph and $mod+i. It
+		// left click on the bar's network or volume glyph and $mod+i. It
 		// REPLACED sway-quickpanel, whose sliders duplicated swaync's — see
 		// swayLegacyScripts for the stale links that retirement leaves behind.
 		// Talks to NetworkManager over D-Bus rather than shelling out to nmcli,
@@ -149,9 +152,6 @@ var swayLegacyScripts = []string{
 	// Replaced by sway-controlcenter (2026-09-05): its volume and brightness
 	// sliders duplicated swaync's, and the panel it opened is now a section.
 	"sway-quickpanel",
-	// Renamed to sway-controlcenter (2026-09-05) when the wifi picker grew
-	// sound and brightness and stopped being about the network.
-	"sway-network",
 }
 
 // swayPackages is the desktop this repo's sway config actually describes.
@@ -173,6 +173,8 @@ var swayPackages = []string{
 	"swaylock",      // $lock, and the swaync panel's lock button
 	"swaynag",       // the $mod+Shift+e exit confirmation
 	"xwayland",      // X11 clients under sway
+	"autotiling",    // splits each new window along its longer side
+	"mate-polkit",   // the agent that asks for the password in GUI prompts
 	"fuzzel",        // launcher
 	"brightnessctl", // backlight fallback when swayosd is absent
 	// ⚠ No terminal here. `set $term ghostty` in config/sway/config, and
@@ -184,6 +186,7 @@ var swayPackages = []string{
 	"waybar",
 	"sway-notification-center", // swaync — the panel and the bell
 	"mako-notifier",            // documented one-line fallback for swaync
+	"poweralertd",              // battery and charger notifications
 
 	// Status-area feature set. These are what make the restrained bar work:
 	// the numbers were removed from it on the understanding that swayosd
@@ -207,6 +210,8 @@ var swayPackages = []string{
 	"grim",
 	"slurp",
 	"wl-clipboard",
+	"swappy",      // screenshot annotation
+	"wf-recorder", // screen recording
 
 	// Applets the bar and panel hand off to.
 	"network-manager-gnome", // nm-connection-editor
@@ -231,6 +236,10 @@ var swayPackages = []string{
 	// present as a helper that silently does nothing. Also globbed below: it
 	// ships no binary either.
 	"python3-gi",
+
+	// Lets PyGObject pass a cairo context to a draw handler. Without it the
+	// signal icon in sway-controlcenter never draws. python3-gi does not depend on it.
+	"python3-gi-cairo",
 }
 
 // swayPkgGlobs covers packages that ship NO binary, where the PATH probe below
@@ -252,6 +261,16 @@ var swayPkgGlobs = map[string][]string{
 	"python3-gi": {
 		"/usr/lib/python3/dist-packages/gi/__init__.py",
 		"/usr/lib/python3*/site-packages/gi/__init__.py",
+	},
+	"python3-gi-cairo": {
+		"/usr/lib/python3/dist-packages/gi/_gi_cairo*.so",
+		"/usr/lib/python3*/site-packages/gi/_gi_cairo*.so",
+	},
+	// The agent is started by path and is not on PATH: libexec on Debian,
+	// lib/mate-polkit on Arch.
+	"mate-polkit": {
+		"/usr/libexec/polkit-mate-authentication-agent-1",
+		"/usr/lib/mate-polkit/polkit-mate-authentication-agent-1",
 	},
 }
 
@@ -377,6 +396,55 @@ func (m SwayModule) Install(ctx context.Context) error {
 	return nil
 }
 
+// localPatch is a patch in config/sway and text found only in a build that has
+// it: a string literal in .rodata, or a function name in .strtab.
+type localPatch struct {
+	file, section, marker string
+}
+
+// localBuilds are the programs built with those patches into /usr/local/bin.
+var localBuilds = map[string][]localPatch{
+	"swaync": {
+		{"swaync-system-stats.patch", ".rodata", "system-stats"},
+		// Not cc_is_open, which the optimizer may inline away: a callback's
+		// address is taken, so it always keeps its symbol.
+		{"swaync-cc-fade.patch", ".strtab", "control_center_cc_fade_value_cb"},
+		{"swaync-cc-per-output.patch", ".rodata", "layer-shell-cover-other-outputs"},
+	},
+	"swayosd-server": {
+		{"swayosd-fade.patch", ".strtab", "SwayosdWindow4fade"},
+	},
+	"waybar": {
+		// forkExec(const string&, const string&); upstream's takes one argument.
+		{"waybar-onclick-output.patch", ".strtab",
+			"_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES9_"},
+	},
+}
+
+// lostPatches returns the patches missing from the local builds in dir. A
+// program not in dir runs from its distro package and needs none.
+func lostPatches(dir string) []string {
+	var lost []string
+	for program, patches := range localBuilds {
+		f, err := elf.Open(filepath.Join(dir, program))
+		if err != nil {
+			continue
+		}
+		for _, p := range patches {
+			section := f.Section(p.section)
+			if section == nil {
+				continue // strip removes .strtab, so the patch may still be there
+			}
+			if data, err := section.Data(); err == nil && !bytes.Contains(data, []byte(p.marker)) {
+				lost = append(lost, p.file)
+			}
+		}
+		f.Close()
+	}
+	slices.Sort(lost)
+	return lost
+}
+
 // swayUserFiles are the machine-local files fuzzel.ini and swayosd's style.css
 // load last. Both programs log an error on every start when one is missing.
 func swayUserFiles() []string {
@@ -418,7 +486,30 @@ func ensureEmptyFiles(paths []string) {
 	}
 }
 
-// reloadUserSystemd makes systemd notice a newly linked waybar.service.
+// removeEmptyFiles undoes ensureEmptyFiles, keeping any file with content.
+func removeEmptyFiles(paths []string) {
+	for _, p := range paths {
+		if err := core.CheckTarget(p); err != nil {
+			core.Warn("not removing %q: %v", p, err)
+			continue
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 0 {
+			continue
+		}
+		if core.DryRun {
+			core.Changed("would remove empty %s", p)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			core.Warn("could not remove %s: %v", p, err)
+			continue
+		}
+		core.Changed("removed empty %s", p)
+	}
+}
+
+// reloadUserSystemd makes systemd notice waybar.service being linked or removed.
 //
 // Best-effort and never fatal, deliberately: this runs on boxes where there is
 // no user manager to talk to at all (a container, a chroot, an install done
@@ -478,6 +569,8 @@ func (m SwayModule) Uninstall(ctx context.Context) error {
 	if err := m.Links().Remove(); err != nil {
 		return err
 	}
+	removeEmptyFiles(swayUserFiles())
+	m.reloadUserSystemd(ctx)
 	core.Ok("sway config uninstalled")
 	return nil
 }
@@ -492,9 +585,14 @@ func (m SwayModule) Status() core.ModuleStatus {
 	// Surface absent dependencies here, because nothing else will: a missing
 	// swayosd or pavucontrol leaves the links fully healthy while a media key
 	// or a right-click quietly does nothing.
+	var gaps []string
 	if missing := missingSwayPackages(); len(missing) > 0 {
-		st.Extra = fmt.Sprintf("%d package(s) missing: %s",
-			len(missing), strings.Join(missing, ", "))
+		gaps = append(gaps, fmt.Sprintf("%d package(s) missing: %s",
+			len(missing), strings.Join(missing, ", ")))
 	}
+	if lost := lostPatches("/usr/local/bin"); len(lost) > 0 {
+		gaps = append(gaps, "local build without its patch: "+strings.Join(lost, ", "))
+	}
+	st.Extra = strings.Join(gaps, "; ")
 	return st
 }

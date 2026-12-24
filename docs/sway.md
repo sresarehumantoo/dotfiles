@@ -26,14 +26,15 @@ button that no-ops. So the dependency set is declared as data in
 
 | Group | Packages | What breaks without it |
 |---|---|---|
-| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients |
+| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` `autotiling` `mate-polkit` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients, automatic split direction, GUI password prompts |
 | Launcher / backlight | `fuzzel` `brightnessctl` | `$mod+d`; brightness keys when swayosd is absent |
-| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` | the bar; the panel and bell; the documented fallback daemon |
+| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` `poweralertd` | the bar; the panel and bell; the documented fallback daemon; battery and charger notifications |
 | Status-area features | `swayosd` `pavucontrol` `playerctl` `pipewire-pulse` `wireplumber` | the on-screen volume/brightness overlay, the mixer on right-click, the mpris module and media keys |
-| Screenshots | `grim` `slurp` `wl-clipboard` | `Print` / `Shift+Print` and the panel's two capture buttons |
+| Screenshots | `grim` `slurp` `wl-clipboard` `swappy` `wf-recorder` | `Print` / `Shift+Print` and the panel's two capture buttons; screenshot annotation; screen recording |
 | Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module (left-click opens `sway-controlcenter`); Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
 | Calendar | `gir1.2-gtklayershell-0.1` | `sway-calendar` dies on import, and since waybar launches it from a click, the clock just silently does nothing |
 | Python helpers | `python3-gi` | `sway-calendar` and `sway-tray-filter` both die on import. The tray one takes the whole tray with it, so every app that hides itself on close becomes unreachable |
+| Cairo drawing | `python3-gi-cairo` | the wifi signal icons in `sway-controlcenter` are never drawn |
 
 Two deliberate omissions: **no terminal** (`set $term ghostty`, which has its own
 module and is not an apt package on Debian), and **no fonts** (the `fonts` module
@@ -51,15 +52,22 @@ Installed (18)
   ✓ sway             21/21  1 package(s) missing: pavucontrol
 ```
 
+The same line names any patch missing from a program built into `/usr/local/bin`
+(`localBuilds` in `internal/modules/sway.go`). It looks for each patch's own
+strings and function names in the binary. A stripped build keeps only the
+strings, so a missing patch known by function name goes unreported there.
+
 > [!NOTE]
-> **`gir1.2-gtklayershell-0.1` and `python3-gi` are the entries that are not probed
-> on `PATH`.** They ship a GObject-introspection typelib and a Python package
-> respectively, and no binary, so `exec.LookPath` would report them missing forever
-> and `install sway` would reinstall them on every run. `swayPkgGlobs` in
-> `internal/modules/sway.go` checks for a marker file instead: for the typelib, globbing
-> both Debian's multiarch directory and the plain one; for PyGObject, both Debian's
-> `dist-packages` and everyone else's `site-packages`. Adding another binary-less
-> package means adding a glob there.
+> **`gir1.2-gtklayershell-0.1`, `python3-gi`, `python3-gi-cairo` and `mate-polkit`
+> are the entries that are not probed on `PATH`.** They ship a GObject-introspection
+> typelib, a Python package, a Python extension and an agent in `/usr/libexec`, and
+> no command, so `exec.LookPath` would report them missing forever and `install sway`
+> would reinstall them on every run. `swayPkgGlobs` in `internal/modules/sway.go`
+> checks for a marker file instead: for the typelib, globbing both Debian's multiarch
+> directory and the plain one; for PyGObject and its cairo extension, both Debian's
+> `dist-packages` and everyone else's `site-packages`; for the agent, both Debian's
+> `libexec` and Arch's `lib/mate-polkit`. Adding another binary-less package means
+> adding a glob there.
 
 ## What gets linked
 
@@ -181,6 +189,12 @@ swaymsg -t get_outputs | grep -E 'make|model|serial|Output'
 `$mod` is **Mod4 (Super)**. See [Keybindings](keybindings.md) for the full table
 and the reasoning behind the Alt reservation.
 
+`$mod+Escape` enters the `passthrough` mode, which hands this config's keys to
+the focused window, so a remote desktop gets its own Super shortcuts. Media and
+brightness keys stop working in sway too. The bar shows the mode while it is on,
+and the same key leaves it. sway looks up switch bindings in the current mode
+only, so every `mode` block must repeat the lid binding that locks the session.
+
 Notifications and media:
 
 | Key | Action |
@@ -193,6 +207,7 @@ Notifications and media:
 | `XF86Audio{Raise,Lower}Volume` | Volume ±, with the swayosd overlay |
 | `XF86AudioMute` / `XF86AudioMicMute` | Mute sink / source |
 | `XF86MonBrightness{Up,Down}` | Brightness ±, floored; see *Brightness has a floor* |
+| `XF86TouchpadToggle` | Touchpad off / on |
 
 > The **volume** keys are written as `swayosd-client … || <fallback>`, so a
 > machine without swayosd falls back to `wpctl` rather than going silent. The
@@ -224,12 +239,25 @@ without a login shell, so a bare command name in a waybar `on-click` or a sway
 **Autostart must reload in place, never kill-and-respawn.** Sway forks `exec`
 lines asynchronously, so the common `exec_always pkill -x waybar` +
 `exec_always waybar` pair races itself and kills the instance it just started.
-The working shape is *reload the running instance, and only spawn one if the
-reload could not reach it*:
+The working shape is *reload the running instance, and only start one if none is
+running*, which for waybar is `systemctl --user reload-or-restart waybar.service`.
+
+**A user unit does not see the compositor's environment until it is imported**,
+and separate `exec` lines have no order. So the import, the `reset-failed` (a
+compositor crash leaves waybar at its start limit, and systemd then refuses to
+start it in the next session) and the start are one command:
 
 ```
-exec_always pkill -SIGUSR2 -x waybar || waybar
+exec_always sh -c 'systemctl --user import-environment …; systemctl --user reset-failed waybar.service; systemctl --user reload-or-restart waybar.service'
 ```
+
+**swayidle is what locks the session**, on idle, before sleep, and on
+`loginctl lock-session`. It runs with `-w`, so it handles nothing else while one
+of its commands is running: keep them short, or put the slow part in the
+background.
+
+**`poweralertd`** gives the low battery warning, on machines that have it. It is
+started only if it is not already running, because it survives a logout.
 
 ## The bar shows almost no numbers, on purpose
 

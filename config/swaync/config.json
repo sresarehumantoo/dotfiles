@@ -30,7 +30,7 @@
   "//4": "animation, transition or opacity option at all, so notifications can",
   "//5": "only blink out instantly. transition-time is swaync's notification",
   "//6": "animation duration in ms; 0 disables it.",
-  "transition-time": 250,
+  "transition-time": 180,
 
   "//7": "Timeouts carried over from the mako config this replaces, which were",
   "//8": "verified by test: normal expires, critical must not. Upstream default",
@@ -134,7 +134,9 @@
     "//13": "Every command here was checked against what is actually installed",
     "//14": "on this box — pavucontrol, wlogout, swappy and hyprpicker are NOT,",
     "//15": "so no button calls them. swaync runs these through `sh -c`, which",
-    "//16": "is why $(slurp), the pipe and $HOME all work.",
+    "//16": "is why $(slurp), the pipe and $HOME all work. It pastes the command",
+    "//16a": "into `/bin/sh -c \"%s\"` unescaped, so a double quote in one breaks it:",
+    "//16b": "hence `echo $region` where the Print key quotes it.",
     "//17": "The `swaync-client -cp` prefix closes the panel first: the control",
     "//18": "center is a layer-shell surface holding keyboard focus, so slurp's",
     "//19": "region select and swaylock both come up underneath it otherwise.",
@@ -142,7 +144,7 @@
       "actions": [
         {
           "label": "󰩭",
-          "command": "swaync-client -cp; sleep 0.2; grim -g \"$(slurp)\" - | wl-copy"
+          "command": "swaync-client -cp; sleep 0.2; region=$(slurp) && echo $region | grim -g - - | wl-copy"
         },
         {
           "label": "󰹑",
@@ -245,7 +247,7 @@
 
     "mpris": {
       "image-size": 60,
-      "blur-image": false
+      "blur": false
     },
 
     "//28": "Shows apps that have suppressed notifications, with a way to clear",
