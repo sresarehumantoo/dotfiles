@@ -613,6 +613,10 @@ exec_always sh -c '[ -x "$HOME/.local/bin/sway-controlcenter" ] && "$HOME/.local
 # cmdline contains the path), so it would never launch on a fresh login.
 exec autotiling
 
+# Low battery warnings. pgrep because it outlives the compositor: it is a D-Bus
+# client with no Wayland connection to lose.
+exec_always sh -c 'command -v poweralertd >/dev/null 2>&1 && ! pgrep -x poweralertd >/dev/null && poweralertd &'
+
 # Polkit agent — REQUIRED. Without it GUI privilege prompts silently fail.
 # On Debian the path is /usr/libexec/, NOT /usr/lib/mate-polkit/. Confirm on
 # another distro with:  dpkg -L mate-polkit | grep authentication-agent
