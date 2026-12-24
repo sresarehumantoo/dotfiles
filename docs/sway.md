@@ -231,12 +231,25 @@ without a login shell, so a bare command name in a waybar `on-click` or a sway
 **Autostart must reload in place, never kill-and-respawn.** Sway forks `exec`
 lines asynchronously, so the common `exec_always pkill -x waybar` +
 `exec_always waybar` pair races itself and kills the instance it just started.
-The working shape is *reload the running instance, and only spawn one if the
-reload could not reach it*:
+The working shape is *reload the running instance, and only start one if none is
+running*, which for waybar is `systemctl --user reload-or-restart waybar.service`.
+
+**A user unit does not see the compositor's environment until it is imported**,
+and separate `exec` lines have no order. So the import, the `reset-failed` (a
+compositor crash leaves waybar at its start limit, and systemd then refuses to
+start it in the next session) and the start are one command:
 
 ```
-exec_always pkill -SIGUSR2 -x waybar || waybar
+exec_always sh -c 'systemctl --user import-environment …; systemctl --user reset-failed waybar.service; systemctl --user reload-or-restart waybar.service'
 ```
+
+**swayidle is what locks the session**, on idle, before sleep, and on
+`loginctl lock-session`. It runs with `-w`, so it handles nothing else while one
+of its commands is running: keep them short, or put the slow part in the
+background.
+
+**`poweralertd`** gives the low battery warning, on machines that have it. It is
+started only if it is not already running, because it survives a logout.
 
 ## The bar shows almost no numbers, on purpose
 
