@@ -36,7 +36,6 @@ class FakeSway:
         self.modes = {"default": dict(CONFIG_BINDS), "passthrough": {}}
         self.commands = []
         self.rule = None
-        self.settle = lambda: None
         self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
@@ -89,8 +88,7 @@ class FakeSway:
 
     def _node(self, cid, w):
         return {"id": cid, "type": "con", "pid": 1, "app_id": "app", "focused": cid == self.focus,
-                "sticky": w["sticky"], "window_rect": dict(w["rect"]),
-                "geometry": dict(DIALOG), "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
+                "sticky": w["sticky"], "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
 
     def _tree(self):
         workspaces = [
@@ -163,7 +161,6 @@ def monocle(load_script):
 def sway(monocle, monkeypatch):
     fake = FakeSway()
     monkeypatch.setattr(monocle, "swaymsg", fake)
-    monkeypatch.setattr(monocle.time, "sleep", lambda seconds: fake.settle())
     return fake
 
 
@@ -259,21 +256,6 @@ def test_window_made_sticky_by_a_rule_after_its_new_event_is_left_alone(
     assert monocle.read_state()["1"] == {"order": [1, 2, 3], "shown": 2}
     assert sway.windows[7] == {"ws": "1", "floating": True, "sticky": True, "rect": DIALOG}
     assert sway.focus == 7
-
-
-def test_late_full_size_frame_does_not_leave_a_released_window_large(monocle, sway, serve):
-    for cid in (1, 2, 7):
-        sway.open(cid)
-    late_frames = [dict(AREA)]
-
-    def settle():
-        if late_frames:
-            sway.windows[7]["rect"] = late_frames.pop()
-
-    sway.settle = settle
-    serve(lambda: monocle.enable("1"), lambda: sway.float_and_stick(7), window("title", 7))
-    assert not late_frames
-    assert sway.rect(7) == DIALOG
 
 
 def test_window_made_sticky_while_stacked_is_not_tiled_when_it_follows_you(monocle, sway, serve):

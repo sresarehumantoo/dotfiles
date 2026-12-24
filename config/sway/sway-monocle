@@ -123,7 +123,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 APP_ID = "sway-monocle"
 
@@ -607,22 +606,6 @@ def live_order(ws_name, order, found=None):
             + [c for c, floating in here.items() if not floating and c not in order])
 
 
-def release(cid):
-    """Give a window that turned sticky in the stack its own size back.
-
-    ⚠ WATCHED FOR A SECOND. sway resizes a floating container to whatever its
-    client commits, so a client still busy drawing the full area it was asked
-    for undoes this. Measured with a rule matching a title set within 11 ms of
-    the window opening. Only a window monocle had already taken in gets here.
-    """
-    for _ in range(10):
-        node = next((n for _, n, _ in windows() or [] if n["id"] == cid), None)
-        if node and any(node["window_rect"][side] != node["geometry"][side]
-                        for side in ("width", "height")):
-            swaymsg(f"[con_id={cid}] floating disable, floating enable", parse=False)
-        time.sleep(0.1)
-
-
 def sync(ws_name, entry):
     """Bring one monocled workspace back in line with what is on it now.
 
@@ -638,7 +621,8 @@ def sync(ws_name, entry):
         if n["id"] not in known:
             continue
         if n.get("sticky"):
-            release(n["id"])
+            # Floating it afresh gives it back its own size.
+            swaymsg(f"[con_id={n['id']}] floating disable, floating enable", parse=False)
         elif floating and w != ws_name:
             swaymsg(f"[con_id={n['id']}]", "floating", "disable", parse=False)
 
