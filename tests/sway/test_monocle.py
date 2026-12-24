@@ -184,8 +184,13 @@ def window(change, cid):
     return {"change": change, "container": {"id": cid}}
 
 
+def key(command):
+    return {"change": "run", "binding": {"command": command}}
+
+
 def shadowed(sway):
-    return all(command.startswith("exec ") for command in sway.binds.values())
+    return sway.binds == {keys: f"nop sway-monocle {command}"
+                          for keys, command in CONFIG_BINDS.items()}
 
 
 def test_config_bindings_expands_variables_and_skips_flagged_lines(monocle, sway):
@@ -299,9 +304,11 @@ def test_window_opening_on_another_workspace_is_ignored(monocle, sway, serve):
 def test_reload_reinstalls_the_shadow_bindings(monocle, sway, serve):
     sway.open(1)
     sway.open(2)
-    serve(lambda: monocle.enable("1"),
-          lambda: sway.binds.update(CONFIG_BINDS), {"change": "reload"})
-    assert shadowed(sway)
+    seen = []
+    serve(lambda: monocle.enable("1"), lambda: seen.append(shadowed(sway)),
+          lambda: sway.binds.update(CONFIG_BINDS), {"change": "reload"},
+          lambda: seen.append(shadowed(sway)))
+    assert seen == [True, True]
 
 
 def test_reload_without_monocle_leaves_the_bindings_alone(sway, serve):
@@ -314,7 +321,7 @@ def test_bindings_go_to_the_default_mode_while_another_is_active(monocle, sway):
     sway.open(2)
     sway.mode = "passthrough"
     monocle.enable("1")
-    assert shadowed(sway)
+    assert all(command.startswith("exec ") for command in sway.binds.values())
     assert sway.modes["passthrough"] == {}
     monocle.disable("1")
     assert sway.binds == CONFIG_BINDS
@@ -377,19 +384,12 @@ def test_window_moved_out_goes_back_to_tiling(monocle, sway, serve):
     assert monocle.read_state()["1"]["order"] == [1, 3]
 
 
-def test_focus_event_from_an_earlier_step_does_not_undo_a_later_one(monocle, sway, serve):
+def test_step_continues_from_the_window_the_user_focused(monocle, sway, serve):
     for cid in (1, 2, 3):
         sway.open(cid)
-
-    def second_step_recorded_but_not_focused_yet():
-        sway.focus = 1
-        state = monocle.read_state()
-        state["1"]["shown"] = 2
-        monocle.write_state(state)
-
-    serve(lambda: monocle.enable("1"), second_step_recorded_but_not_focused_yet,
-          window("focus", 1))
-    assert monocle.read_state()["1"]["shown"] == 2
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1), window("focus", 1))
+    monocle.step("right")
+    assert sway.focus == 2
 
 
 def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, sway, serve):
@@ -428,3 +428,53 @@ def test_second_daemon_exits_and_leaves_the_state_alone(monocle, sway, serve):
         assert serve() == 0
         assert open(held.name).read() == "123"
     assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_daemon_runs_the_command_a_shadow_key_carries(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"),
+          key("nop sway-monocle focus right"), key("nop sway-monocle focus right"),
+          key("exec something else"), key("nop sway-monocle move left"))
+    assert sway.focus == 2
+    assert monocle.read_state()["1"] == {"order": [2, 1, 3], "shown": 2}
+
+
+def test_shadow_key_outside_monocle_does_what_the_config_says(monocle, sway, serve):
+    serve(key("nop sway-monocle focus left"))
+    assert "focus left" in sway.commands
+
+
+def test_client_leaves_the_work_to_a_running_daemon(monocle, sway, serve, monkeypatch):
+    sway.open(1)
+    sway.open(2)
+    monkeypatch.setattr(monocle.sys, "argv", ["sway-monocle", "toggle"])
+    sent = []
+
+    def client():
+        monocle.main()
+        sent.extend(c for c in sway.commands if "send_tick" in c)
+        assert monocle.read_state() == {}
+
+    serve(client, {"first": False, "payload": "sway-monocle toggle"})
+    assert sent == ["-t send_tick sway-monocle toggle"]
+    assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_client_does_the_work_itself_without_a_daemon(monocle, sway, monkeypatch):
+    sway.open(1)
+    sway.open(2)
+    for args, focus in ((["on"], 2), (["focus", "right"], 1), (["off"], 1)):
+        monkeypatch.setattr(monocle.sys, "argv", ["sway-monocle", *args])
+        assert monocle.main() == 0
+        assert sway.focus == focus
+    assert sway.floating() == set()
+    assert sway.binds == CONFIG_BINDS
+
+
+def test_stopping_daemon_leaves_keys_that_start_the_client(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"))
+    assert sway.binds == {keys: f"exec {monocle.self_path()} {command}"
+                          for keys, command in CONFIG_BINDS.items()}

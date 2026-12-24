@@ -95,9 +95,14 @@ another therefore tiles normally; press $mod+m again to restack.
 #                                                                          #
 #  sway accepts `bindsym` and `unbindsym` at RUNTIME over IPC (verified,    #
 #  both return success), so this installs its shadow bindings when monocle  #
-#  turns on and removes them when it turns off. Monocle costs exactly       #
-#  nothing when it is off — the config's own bindings are in force,         #
-#  handled inside sway with no process spawned at all.                     #
+#  turns on and removes them when it turns off. While it is off the         #
+#  config's own bindings are in force, handled inside sway with no process  #
+#  spawned at all.                                                         #
+#                                                                          #
+#  A shadow binding is a `nop` carrying the command. sway publishes every   #
+#  binding it runs as an event, and the daemon acts on that one, so a step  #
+#  does not start an interpreter either. With no daemon to listen, the      #
+#  bindings `exec` this script instead.                                    #
 #                                                                          #
 #  ⚠ THE SHADOWED BINDINGS ARE READ FROM SWAY, NOT HARDCODED. `swaymsg -t   #
 #  get_config` returns the raw config text; this parses the `bindsym` lines #
@@ -113,14 +118,18 @@ Usage:
     sway-monocle toggle             monocle on/off for the focused workspace
     sway-monocle on | off
     sway-monocle status             prints "on" or "off" for the focused ws
-    sway-monocle focus <direction>  navigate    (installed by the daemon)
-    sway-monocle move  <direction>  reorder     (installed by the daemon)
+    sway-monocle focus <direction>  navigate
+    sway-monocle move  <direction>  reorder
+
+Everything but `status` is handed to the daemon when one is running, and done
+in this process when not.
 """
 
 import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -173,9 +182,9 @@ def swaymsg(*args, parse=True):
 # right; any other floating window on the workspace is not monocle's to touch.
 #
 # It lives in a FILE rather than in the daemon's memory, and that is deliberate:
-# the client commands (toggle, focus, move) run as separate short-lived
-# processes and need the same answer the daemon has. A file both of them read is
-# simpler and less breakable than a socket protocol.
+# it is what lets the next daemon clean up after one that died, and lets a client
+# answer `status` or work with no daemon at all. While a daemon runs, only the
+# daemon writes it.
 
 def read_state():
     try:
@@ -332,8 +341,9 @@ def bind(keys, *command):
 
 
 def install_bindings():
+    prefix = f"nop {APP_ID}" if daemon_running() else f"exec {self_path()}"
     for keys, cmd, direction in config_bindings():
-        bind(keys, "exec", f"{self_path()} {cmd} {direction}")
+        bind(keys, f"{prefix} {cmd} {direction}")
 
 
 def remove_bindings():
@@ -663,16 +673,14 @@ def sync(ws_name, entry):
     elif gone:
         # Floating windows are listed bottom to top.
         shown = ([n["id"] for n in all_windows_on(ws_name) if n["id"] in order] or order)[-1]
-    elif focused in [n["id"] for n in windows_on(ws_name)]:
-        shown = focused         # the visit to an arrival still tiled
+    elif focused in order:
+        shown = focused
     else:
         shown = entry["shown"]
 
     current = {"order": order, "shown": shown}
     if current != entry:
         state = read_state()
-        if ws_name not in state:
-            return              # switched off while this ran
         state[ws_name] = current
         write_state(state)
 
@@ -747,10 +755,40 @@ def shift(direction):
 # It exists for the events a keybinding cannot see: a window opened on, closed
 # on, or moved to or from a workspace in monocle, a focus change that did not
 # come from the shadow keys, an output change, and a config reload, which puts
-# the config's own focus keys back.
+# the config's own focus keys back. It also runs the commands: the shadow keys
+# reach it as `binding` events and the client's as `tick` events, so a single
+# process changes the state, one event at a time.
 
 EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
           "unspecified")        # the only change an `output` event reports
+
+
+def lock_path():
+    return os.path.join(runtime_dir(), "server.pid")
+
+
+def daemon_running():
+    with open(lock_path(), "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def run(cmd, direction=None):
+    if cmd == "focus":
+        step(direction)
+        return
+    if cmd == "move":
+        shift(direction)
+        return
+    ws = focused_workspace()
+    if ws is None:
+        return
+    if cmd == "toggle":
+        cmd = "off" if ws in read_state() else "on"
+    (enable if cmd == "on" else disable)(ws)
 
 
 def recover():
@@ -768,7 +806,7 @@ def serve():
     # matches the `sh -c` sway uses to launch this, so the server would decide
     # it was already running and never start. The kernel drops the lock with the
     # process; the pid in the file is only there for a human to read.
-    lock = open(os.path.join(runtime_dir(), "server.pid"), "a")
+    lock = open(lock_path(), "a")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -777,10 +815,22 @@ def serve():
     lock.write(str(os.getpid()))
     lock.flush()
 
-    recover()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        recover()
+        listen()
+    finally:
+        lock.close()
+        if read_state():
+            # Nobody is left to hear a `nop`, so the keys start the client now.
+            install_bindings()
+    return 0
 
+
+def listen():
     sub = subprocess.Popen(
-        ["swaymsg", "-t", "subscribe", "-m", '["window", "workspace", "output"]'],
+        ["swaymsg", "-t", "subscribe", "-m",
+         '["window", "workspace", "output", "binding", "tick"]'],
         stdout=subprocess.PIPE, text=True)
 
     for line in sub.stdout:
@@ -788,9 +838,17 @@ def serve():
         if not line:
             continue
         try:
-            change = json.loads(line).get("change")
+            evt = json.loads(line)
         except json.JSONDecodeError:
             continue
+
+        command = evt.get("payload") or evt.get("binding", {}).get("command", "")
+        words = command.removeprefix("nop ").split()
+        if words[:1] == [APP_ID]:
+            run(*words[1:])
+            continue
+
+        change = evt.get("change")
         if change not in EVENTS:
             continue
 
@@ -806,8 +864,6 @@ def serve():
         for ws_name, entry in state.items():
             sync(ws_name, entry)
 
-    return 0
-
 
 def main():
     args = sys.argv[1:]
@@ -819,28 +875,25 @@ def main():
     if cmd == "--server":
         return serve()
 
+    if cmd == "status":
+        print("on" if focused_workspace() in read_state() else "off")
+        return 0
+
     if cmd in ("focus", "move"):
         if len(args) < 2 or args[1] not in BACKWARD + FORWARD:
             print(f"{APP_ID}: {cmd} needs a direction", file=sys.stderr)
             return 2
-        (step if cmd == "focus" else shift)(args[1])
-        return 0
-
-    ws = focused_workspace()
-    if ws is None:
-        return 1
-
-    if cmd == "status":
-        print("on" if ws in read_state() else "off")
-    elif cmd == "on":
-        enable(ws)
-    elif cmd == "off":
-        disable(ws)
-    elif cmd == "toggle":
-        (disable if ws in read_state() else enable)(ws)
+        words = [cmd, args[1]]
+    elif cmd in ("toggle", "on", "off"):
+        words = [cmd]
     else:
         print(f"{APP_ID}: unknown command {cmd!r}", file=sys.stderr)
         return 2
+
+    if daemon_running():
+        swaymsg("-t", "send_tick", " ".join([APP_ID, *words]), parse=False)
+    else:
+        run(*words)
     return 0
 
 

@@ -1747,6 +1747,8 @@ workspace its window is on):
   is floated when you step to it, or when you visit the workspace and sway
   focuses it.
 - A **window that leaves** for another workspace is tiled there.
+- A **stacked window you focus some other way** becomes the shown one, so the
+  next step continues from it.
 
 > [!CAUTION]
 > **Never place a window on a workspace that is not on screen.** `move absolute
@@ -1904,8 +1906,19 @@ Two things that will waste time when checking this by hand:
 
 sway accepts `bindsym` and `unbindsym` over IPC (both return success), so
 monocle installs its own focus/move bindings when it turns on and removes them
-when it turns off. Monocle costs **nothing** when off: the config's own
-bindings are in force, handled inside sway with no process spawned.
+when it turns off. While it is off the config's own bindings are in force,
+handled inside sway with no process spawned.
+
+A shadow binding does not start a process either. It is a `nop sway-monocle focus
+left`: sway publishes every binding it runs as a `binding` event, and the daemon
+acts on that one. `$mod+m` and the other client commands reach it as `tick`
+events. One process therefore does all the work, one event at a time, and holding
+a focus key down loses no step.
+
+With no daemon running the client does the work itself and installs bindings that
+`exec` it. A daemon that stops in monocle switches the keys over to those on its
+way out. One that is killed with `SIGKILL` cannot, and leaves the focus keys dead
+until `$mod+m` is pressed or the next daemon starts.
 
 ⚠ The shadowed bindings are read from sway, not hardcoded: `swaymsg -t
 get_config` returns the raw config text, and the script shadows exactly the
