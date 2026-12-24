@@ -1,3 +1,7 @@
+import json
+import re
+from types import SimpleNamespace
+
 import pytest
 
 CONFIG = """
@@ -9,6 +13,102 @@ bindsym $mod+Shift+$left move left
 bindsym --locked $mod+Up focus up
 bindsym $mod+f fullscreen
 """
+CONFIG_BINDS = {
+    "Mod4+h": "focus left",
+    "Mod4+Right": "focus right",
+    "Mod4+Shift+h": "move left",
+}
+AREA = {"x": 10, "y": 52, "width": 1900, "height": 1138}
+TILE = {"x": 10, "y": 52, "width": 950, "height": 1138}
+DIALOG = {"x": 600, "y": 400, "width": 500, "height": 300}
+
+
+class FakeSway:
+    """Two workspaces on one output, with sway's own rules for the commands monocle sends."""
+
+    def __init__(self):
+        self.windows = {}
+        self.workspace = "1"
+        self.focus = None
+        self.binds = dict(CONFIG_BINDS)
+        self.commands = []
+
+    def open(self, cid, ws=None, floating=False):
+        ws = ws or self.workspace
+        self.windows[cid] = {"ws": ws, "floating": floating,
+                             "rect": dict(DIALOG if floating else TILE)}
+        if ws == self.workspace:
+            self.focus = cid
+
+    def close(self, cid):
+        del self.windows[cid]
+        if self.focus == cid:
+            self.focus = next((c for c, w in self.windows.items()
+                               if w["ws"] == self.workspace), None)
+
+    def move(self, cid, ws):
+        self.windows[cid]["ws"] = ws
+
+    def visit(self, ws, cid):
+        self.workspace, self.focus = ws, cid
+
+    def floating(self):
+        return {c for c, w in self.windows.items() if w["floating"]}
+
+    def rect(self, cid):
+        return self.windows[cid]["rect"]
+
+    def _node(self, cid, w):
+        return {"id": cid, "type": "con", "pid": 1, "app_id": "app", "focused": cid == self.focus,
+                "rect": dict(w["rect"]), "nodes": [], "floating_nodes": []}
+
+    def _tree(self):
+        workspaces = [
+            {"type": "workspace", "name": name,
+             "nodes": [self._node(c, w) for c, w in self.windows.items()
+                       if w["ws"] == name and not w["floating"]],
+             "floating_nodes": [self._node(c, w) for c, w in self.windows.items()
+                                if w["ws"] == name and w["floating"]]}
+            for name in ("1", "2")]
+        return {"type": "root", "nodes": workspaces, "floating_nodes": []}
+
+    def __call__(self, *args, parse=True):
+        if args[:2] == ("-t", "get_workspaces"):
+            return [{"name": n, "focused": n == self.workspace, "visible": n == self.workspace,
+                     "rect": dict(AREA)} for n in ("1", "2")]
+        if args[:2] == ("-t", "get_config"):
+            return {"config": CONFIG}
+        if args[:2] == ("-t", "get_tree"):
+            return self._tree()
+
+        command = " ".join(str(a) for a in args)
+        self.commands.append(command)
+        if args[0] == "bindsym":
+            self.binds[args[1]] = " ".join(args[2:])
+            return ""
+        match = re.match(r"\[con_id=(\d+)\]\s*(.*)", command)
+        if not match or int(match[1]) not in self.windows:
+            return None
+        cid = int(match[1])
+        window = self.windows[cid]
+        for part in (p.strip() for p in match[2].split(",")):
+            if part == "floating enable":
+                window["floating"] = True
+            elif part == "floating disable":
+                window["floating"] = False
+            elif part == "focus":
+                self.focus, self.workspace = cid, window["ws"]
+            elif part.startswith("resize"):
+                w, h = re.findall(r"(\d+) px", part)
+                window["rect"].update(width=int(w), height=int(h))
+            elif part.startswith("move absolute"):
+                if not window["floating"]:
+                    return None
+                x, y = re.findall(r"(\d+) px", part)
+                window["rect"].update(x=int(x), y=int(y))
+                # sway re-homes a placed window on whatever workspace the output shows.
+                window["ws"] = self.workspace
+        return ""
 
 
 @pytest.fixture
@@ -16,10 +116,149 @@ def monocle(load_script):
     return load_script("sway-monocle")
 
 
-def test_config_bindings_expands_variables_and_skips_flagged_lines(monocle, monkeypatch):
-    monkeypatch.setattr(monocle, "swaymsg", lambda *a, **k: {"config": CONFIG})
+@pytest.fixture
+def sway(monocle, monkeypatch):
+    fake = FakeSway()
+    monkeypatch.setattr(monocle, "swaymsg", fake)
+    return fake
+
+
+@pytest.fixture
+def serve(monocle, monkeypatch):
+    """Run the daemon over a list of events; a callable changes the fake between two of them."""
+    def run(*steps):
+        def stdout():
+            for step in steps:
+                if callable(step):
+                    step()
+                else:
+                    yield json.dumps(step) + "\n"
+        monkeypatch.setattr(monocle, "subprocess", SimpleNamespace(
+            PIPE=-1, Popen=lambda *a, **k: SimpleNamespace(stdout=stdout())))
+        return monocle.serve()
+    return run
+
+
+def window(change, cid):
+    return {"change": change, "container": {"id": cid}}
+
+
+def test_config_bindings_expands_variables_and_skips_flagged_lines(monocle, sway):
     assert monocle.config_bindings() == [
         ("Mod4+h", "focus", "left"),
         ("Mod4+Right", "focus", "right"),
         ("Mod4+Shift+h", "move", "left"),
     ]
+
+
+def test_stepping_and_leaving_do_not_touch_a_window_that_was_already_floating(monocle, sway):
+    sway.open(9, floating=True)
+    sway.open(1)
+    sway.open(2)
+    monocle.enable("1")
+    shown = []
+    for _ in range(3):
+        monocle.step("right")
+        shown.append(sway.focus)
+    monocle.disable("1")
+    assert shown == [1, 2, 1]
+    assert sway.rect(9) == DIALOG
+    assert sway.floating() == {9}
+
+
+def test_dialog_opening_in_monocle_is_left_alone(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"),
+          lambda: sway.open(7, floating=True), window("new", 7), window("focus", 7))
+    assert sway.rect(7) == DIALOG
+    assert sway.focus == 7
+    monocle.disable("1")
+    assert sway.floating() == {7}
+
+
+def test_dialog_does_not_keep_a_stack_of_one_alive(monocle, sway, serve):
+    sway.open(9, floating=True)
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: sway.close(2), window("close", 2))
+    assert monocle.read_state() == {}
+    assert sway.floating() == {9}
+    assert sway.binds == CONFIG_BINDS
+
+
+def test_new_tiled_window_joins_the_stack_and_is_shown(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: sway.open(3), window("new", 3))
+    assert monocle.read_state()["1"] == {"order": [1, 2, 3], "shown": 3}
+    assert sway.floating() == {1, 2, 3}
+    assert sway.rect(3) == AREA
+
+
+def test_window_opening_on_another_workspace_is_ignored(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: sway.open(8, ws="2"), window("new", 8))
+    assert (sway.workspace, sway.focus) == ("1", 2)
+    assert sway.windows[8] == {"ws": "2", "floating": False, "rect": TILE}
+    assert monocle.read_state()["1"] == {"order": [1, 2], "shown": 2}
+
+
+def test_window_moved_in_joins_without_taking_the_focus_and_floats_on_the_visit(
+        monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    after_move = {}
+
+    def move_in():
+        sway.visit("2", None)
+        sway.open(5)
+        sway.open(6)
+        sway.move(5, "1")
+
+    def visit():
+        after_move.update(focus=(sway.workspace, sway.focus), state=monocle.read_state()["1"])
+        sway.visit("1", 5)
+
+    serve(lambda: monocle.enable("1"), move_in, window("move", 5), visit, window("focus", 5))
+    assert after_move == {"focus": ("2", 6), "state": {"order": [1, 2, 5], "shown": 2}}
+    assert monocle.read_state()["1"] == {"order": [1, 2, 5], "shown": 5}
+    assert sway.floating() == {1, 2, 5}
+    assert sway.rect(5) == AREA
+
+
+def test_stepping_to_a_tiled_window_floats_it(monocle, sway):
+    sway.open(1)
+    sway.open(2)
+    monocle.enable("1")
+    sway.open(5)
+    sway.focus = 2
+    monocle.step("right")
+    assert sway.focus == 5
+    assert 5 in sway.floating()
+    assert sway.rect(5) == AREA
+
+
+def test_window_moved_out_goes_back_to_tiling(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"), lambda: sway.move(2, "2"), window("move", 2))
+    assert sway.floating() == {1, 3}
+    assert monocle.read_state()["1"]["order"] == [1, 3]
+
+
+def test_step_continues_from_the_window_the_user_focused(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1), window("focus", 1))
+    monocle.step("right")
+    assert sway.focus == 2
+
+
+def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("2", None),
+          lambda: sway.rect(2).update(height=900), {"change": "unspecified"})
+    assert sway.windows[2]["ws"] == "1"

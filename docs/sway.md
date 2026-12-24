@@ -1709,21 +1709,50 @@ weighed and rejected as a hidden state you cannot see on screen.
 
 > [!CAUTION]
 > **The check runs on every event, not only on `close`.** A window moved to
-> another workspace emits `move`, not `close`; a workspace that shrank while it
-> was not focused is first seen on the `focus` event that brings it back. Both
-> lose windows with no close anywhere in sight, and a `close`-only rule leaves
-> monocle stuck on in both. Verified live for the move case: shown window moved
-> to ws9, ws8's survivor un-floated by itself.
+> another workspace emits `move`, not `close`, and a `close`-only rule leaves
+> monocle stuck on there. Verified live: shown window moved to ws9, ws8's
+> survivor un-floated by itself.
 
 > [!CAUTION]
 > **An empty workspace and an unanswered `swaymsg` must not look the same.**
 > `swaymsg()` here never raises, so a timeout comes back as no tree, and
 > flattened to `[]` that reads exactly like the last window closing, which
-> would tear down a healthy monocle. `windows_for()` returns `None` for "no
+> would tear down a healthy monocle. `windows()` returns `None` for "no
 > answer" and `live_order()` then returns the **recorded** order unchanged;
-> `all_windows_on()` keeps the old flatten-to-`[]`, which is right for the
-> geometry lookups in `show()`/`reconcile()` that only ask "where is this
-> con_id now".
+> `all_windows_on()` flattens it to `[]`, which is right for the geometry
+> lookups in `show()`/`reconcile()` that only ask "where is this con_id now".
+
+### Which windows belong to the stack
+
+Only the windows monocle floated itself, which are the `order` in its state file.
+A window that was already floating, or a dialog that opens later, is not stepped
+to, resized or tiled, and does not count toward the two-window minimum.
+
+After every event the daemon compares each monocled workspace with the tree,
+whether or not that workspace has the focus (the event does not say which
+workspace its window is on):
+
+- A **tiled window that appears** joins the stack. On the focused workspace it is
+  floated and shown, as a new client is in dwm. On any other workspace it joins
+  the order but stays tiled under the stack, and the focus stays where it is. It
+  is floated when you step to it, or when you visit the workspace and sway
+  focuses it.
+- A **window that leaves** for another workspace is tiled there.
+- A **stacked window you focus some other way** becomes the shown one, so the
+  next step continues from it.
+
+> [!CAUTION]
+> **Never place a window on a workspace that is not on screen.** `move absolute
+> position` re-homes a floating window onto whichever workspace its output is
+> showing. Measured on sway 1.11: resizing the output while the monocled
+> workspace was hidden moved its shown window onto the visible one.
+> `workspace_rect()` returns `None` for a hidden workspace, and the geometry is
+> corrected on the next visit.
+
+> [!CAUTION]
+> **Do not float an arrival on a workspace without the focus.** `floating enable`
+> raises, and sway does not raise the window it focuses when you switch to a
+> workspace. Measured: the arrival covered the window that had the keyboard.
 
 ### Every window is floated, not just the one on show
 
@@ -1780,10 +1809,10 @@ bar is not involved at all: the workspace rect was correct throughout.
 
 - **An output change** (dock plugged or unplugged, mode changed) does emit an
   IPC event (`output`, always `change: "unspecified"`, which no window or
-  workspace event uses). The server reconciles **every workspace in state** on
-  it, not just the focused one: a dock plug moves the area on every output at
-  once, and a workspace you are not looking at would otherwise keep its stale
-  geometry until you switched to it and cycled.
+  workspace event uses). The server reconciles **every visible workspace in
+  state** on it, not just the focused one: a dock plug moves the area on every
+  output at once. A hidden one is corrected by the `focus` event of its next
+  visit.
 - **A layer surface changing its exclusive zone** (waybar restarting taller, a
   panel appearing) emits **nothing**. There is no event to subscribe to, so
   this case is caught opportunistically on the next event of any kind.
@@ -1799,9 +1828,8 @@ Two properties that keep it safe:
   comes back exact).
 - **One attempt per distinct target.** `reconcile()` runs off events a `place()`
   can itself provoke, so a window that *cannot* reach the area (an XWayland
-  client with size hints, a dialog with a max size, and monocle floats every
-  window on the workspace including those) would otherwise be re-placed on
-  every event forever. A memo keyed by con_id holds the last target asked for
+  client with size hints, or any window with a maximum size) would otherwise be
+  re-placed on every event forever. A memo keyed by con_id holds the last target asked for
   and is cleared the moment the rects agree.
 
 Measured, one window event after a 40px zone change: old code `h=1138` against
