@@ -282,6 +282,12 @@ bindsym $mod+6 workspace number 6
 bindsym $mod+7 workspace number 7
 bindsym $mod+8 workspace number 8
 bindsym $mod+9 workspace number 9
+bindsym $mod+Tab workspace back_and_forth
+bindsym $mod+u   [urgent=latest] focus
+
+# Swiping left moves on to the next workspace, as natural_scroll does content.
+bindgesture swipe:3:left  workspace next_on_output
+bindgesture swipe:3:right workspace prev_on_output
 
 bindsym $mod+Shift+1 move container to workspace number 1
 bindsym $mod+Shift+2 move container to workspace number 2
