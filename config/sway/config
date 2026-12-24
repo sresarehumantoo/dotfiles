@@ -357,13 +357,18 @@ mode "resize" {
     bindsym Right  resize grow   width  10px
     bindsym Return mode "default"
     bindsym Escape mode "default"
+    # A mode sees only its own switch bindings, so each repeats the lid lock.
+    bindswitch --reload --locked lid:on exec $lock
 }
 bindsym $mod+r mode "resize"
 
-# Hands every key to the focused window, for a remote desktop that has its own
+# Hands this config's keys to the focused window, for a remote desktop with its own
 # Super bindings. The bar shows the mode; the same key leaves it.
 mode "passthrough" {
-    bindsym $mod+Escape mode "default"
+    # --inhibited: the window may hold a shortcut inhibitor, which would swallow
+    # the only way out.
+    bindsym --inhibited $mod+Escape mode "default"
+    bindswitch --reload --locked lid:on exec $lock
 }
 bindsym $mod+Escape mode "passthrough"
 
