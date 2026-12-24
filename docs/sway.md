@@ -26,14 +26,15 @@ button that no-ops. So the dependency set is declared as data in
 
 | Group | Packages | What breaks without it |
 |---|---|---|
-| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients |
+| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` `autotiling` `mate-polkit` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients, automatic split direction, GUI password prompts |
 | Launcher / backlight | `fuzzel` `brightnessctl` | `$mod+d`; brightness keys when swayosd is absent |
-| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` | the bar; the panel and bell; the documented fallback daemon |
+| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` `poweralertd` | the bar; the panel and bell; the documented fallback daemon; battery and charger notifications |
 | Status-area features | `swayosd` `pavucontrol` `playerctl` `pipewire-pulse` `wireplumber` | the on-screen volume/brightness overlay, the mixer on right-click, the mpris module and media keys |
-| Screenshots | `grim` `slurp` `wl-clipboard` | `Print` / `Shift+Print` and the panel's two capture buttons |
+| Screenshots | `grim` `slurp` `wl-clipboard` `swappy` `wf-recorder` | `Print` / `Shift+Print` and the panel's two capture buttons; screenshot annotation; screen recording |
 | Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module (left-click opens `sway-controlcenter`); Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
 | Calendar | `gir1.2-gtklayershell-0.1` | `sway-calendar` dies on import, and since waybar launches it from a click, the clock just silently does nothing |
 | Python helpers | `python3-gi` | `sway-calendar` and `sway-tray-filter` both die on import. The tray one takes the whole tray with it, so every app that hides itself on close becomes unreachable |
+| Cairo drawing | `python3-gi-cairo` | the wifi signal icons in `sway-controlcenter` are never drawn |
 
 Two deliberate omissions: **no terminal** (`set $term ghostty`, which has its own
 module and is not an apt package on Debian), and **no fonts** (the `fonts` module
@@ -52,14 +53,16 @@ Installed (18)
 ```
 
 > [!NOTE]
-> **`gir1.2-gtklayershell-0.1` and `python3-gi` are the entries that are not probed
-> on `PATH`.** They ship a GObject-introspection typelib and a Python package
-> respectively, and no binary, so `exec.LookPath` would report them missing forever
-> and `install sway` would reinstall them on every run. `swayPkgGlobs` in
-> `internal/modules/sway.go` checks for a marker file instead: for the typelib, globbing
-> both Debian's multiarch directory and the plain one; for PyGObject, both Debian's
-> `dist-packages` and everyone else's `site-packages`. Adding another binary-less
-> package means adding a glob there.
+> **`gir1.2-gtklayershell-0.1`, `python3-gi`, `python3-gi-cairo` and `mate-polkit`
+> are the entries that are not probed on `PATH`.** They ship a GObject-introspection
+> typelib, a Python package, a Python extension and an agent in `/usr/libexec`, and
+> no command, so `exec.LookPath` would report them missing forever and `install sway`
+> would reinstall them on every run. `swayPkgGlobs` in `internal/modules/sway.go`
+> checks for a marker file instead: for the typelib, globbing both Debian's multiarch
+> directory and the plain one; for PyGObject and its cairo extension, both Debian's
+> `dist-packages` and everyone else's `site-packages`; for the agent, both Debian's
+> `libexec` and Arch's `lib/mate-polkit`. Adding another binary-less package means
+> adding a glob there.
 
 ## What gets linked
 

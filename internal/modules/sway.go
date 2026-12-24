@@ -170,6 +170,8 @@ var swayPackages = []string{
 	"swaylock",      // $lock, and the swaync panel's lock button
 	"swaynag",       // the $mod+Shift+e exit confirmation
 	"xwayland",      // X11 clients under sway
+	"autotiling",    // splits each new window along its longer side
+	"mate-polkit",   // the agent that asks for the password in GUI prompts
 	"fuzzel",        // launcher
 	"brightnessctl", // backlight fallback when swayosd is absent
 	// ⚠ No terminal here. `set $term ghostty` in config/sway/config, and
@@ -181,6 +183,7 @@ var swayPackages = []string{
 	"waybar",
 	"sway-notification-center", // swaync — the panel and the bell
 	"mako-notifier",            // documented one-line fallback for swaync
+	"poweralertd",              // battery and charger notifications
 
 	// Status-area feature set. These are what make the restrained bar work:
 	// the numbers were removed from it on the understanding that swayosd
@@ -204,6 +207,8 @@ var swayPackages = []string{
 	"grim",
 	"slurp",
 	"wl-clipboard",
+	"swappy",      // screenshot annotation
+	"wf-recorder", // screen recording
 
 	// Applets the bar and panel hand off to.
 	"network-manager-gnome", // nm-connection-editor
@@ -228,6 +233,10 @@ var swayPackages = []string{
 	// present as a helper that silently does nothing. Also globbed below: it
 	// ships no binary either.
 	"python3-gi",
+
+	// Lets PyGObject pass a cairo context to a draw handler. Without it the
+	// signal icon in sway-controlcenter never draws. python3-gi does not depend on it.
+	"python3-gi-cairo",
 }
 
 // swayPkgGlobs covers packages that ship NO binary, where the PATH probe below
@@ -249,6 +258,16 @@ var swayPkgGlobs = map[string][]string{
 	"python3-gi": {
 		"/usr/lib/python3/dist-packages/gi/__init__.py",
 		"/usr/lib/python3*/site-packages/gi/__init__.py",
+	},
+	"python3-gi-cairo": {
+		"/usr/lib/python3/dist-packages/gi/_gi_cairo*.so",
+		"/usr/lib/python3*/site-packages/gi/_gi_cairo*.so",
+	},
+	// The agent is started by path and is not on PATH: libexec on Debian,
+	// lib/mate-polkit on Arch.
+	"mate-polkit": {
+		"/usr/libexec/polkit-mate-authentication-agent-1",
+		"/usr/lib/mate-polkit/polkit-mate-authentication-agent-1",
 	},
 }
 
