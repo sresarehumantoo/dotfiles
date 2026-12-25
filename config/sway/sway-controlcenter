@@ -44,7 +44,7 @@ pw-dump. The D-Bus choice is not stylistic:
     password hunter2` puts the PSK in argv, where it is world-readable in
     /proc/<pid>/cmdline for as long as the process lives. AddAndActivateConnection
     takes it over the bus instead, which is the same route nm-applet uses.
-  * ONE READ INSTEAD OF DOZENS. See the GetManagedObjects note on refresh().
+  * ONE READ INSTEAD OF DOZENS. See NetworkManager in panels/backend.py.
   * State arrives as SIGNALS, so a connection going up redraws immediately
     rather than on the next poll.
 

@@ -6,7 +6,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 from panels.backend import (
     ACT_ACTIVATED, ACT_ACTIVATING, BRIGHTNESS_MIN, BT_START_MS,
     DEV_STATE_ACTIVATED, DEV_STATE_UNAVAILABLE, Audio, Backlight, Bluetooth,
-    NetworkManager, band_label, boottime_ms, brightness_to_user, dbg,
+    NetworkManager, Reader, band_label, boottime_ms, brightness_to_user, dbg,
     friendly_error, signal_level)
 from panels.layer_shell import EDGE_MARGIN, FOCUS_ARM_MS, GAP
 
@@ -733,6 +733,9 @@ class Panel(Gtk.Window):
         self._focus_timer = 0
         self._bt_start_timer = 0
         self._scan_asked = -1
+        self._scan_due = False    # scan once the next answer names the device
+        self._nm_read = Reader(self.nm.snapshot, self._got_nm)
+        self._saved_read = Reader(self.nm.reload_saved, self.refresh)
         self.set_resizable(False)
 
         # The surface covers the whole usable area so a click outside the panel
@@ -813,7 +816,7 @@ class Panel(Gtk.Window):
         # A second titled header rather than a small-caps section, because it
         # carries a radio switch exactly as Wi-Fi does (the macOS arrangement).
         self.bt = Bluetooth(nm.bus, self._on_bt_change)
-        self.bt_snap = self.bt.snapshot()
+        self._bt_read = Reader(self.bt.snapshot, self._got_bt)
         self._bt_pending = None   # "start" | "stop" while the service call runs
         self.bt_rule = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         self.bt_rule.get_style_context().add_class("rule")
@@ -926,6 +929,10 @@ class Panel(Gtk.Window):
             widget.set_no_show_all(True)
         self.hide()
 
+        # Read now, so that the first open has something to draw.
+        self._saved_read.ask()
+        self.refresh()
+
     def _section(self, root, label, first=None):
         if first is not None:
             root.pack_start(first, False, False, 0)
@@ -956,8 +963,9 @@ class Panel(Gtk.Window):
         self.set_expanded(None)
         # Saved profiles are cached (see NetworkManager.reload_saved) and can
         # have been edited from nm-connection-editor since the last open.
-        self.nm.reload_saved()
+        self._saved_read.ask()
         self.refresh()
+        self.render()  # the last known state, until those answer
         # Re-arm the focus guard on EVERY open, not just the first: the spurious
         # post-map focus-in/focus-out pair happens on every map, so a flag left
         # armed from the previous showing dismisses this one instantly.
@@ -970,13 +978,10 @@ class Panel(Gtk.Window):
         # subscriptions and both timers exist only between show and hide.
         self.nm.subscribe(self._on_nm_signal)
         self.bt.subscribe(self._on_nm_signal)
-        # Again now that is_open() is true: the refresh above ran before the
-        # map, and discovery is only started on an open panel.
-        self._render_bt()
         self._tick = GLib.timeout_add(TICK_MS, self._on_tick)
         self._rescan = GLib.timeout_add(RESCAN_MS, self._on_rescan)
         self._audio_poll = GLib.timeout_add(AUDIO_POLL_MS, self._poll_audio)
-        self._do_scan()
+        self._scan_due = True
         # The sink list changes only when hardware appears or disappears, so it
         # is read on open rather than on a timer -- a dock arriving mid-panel is
         # rare enough to cost a reopen.
@@ -1025,14 +1030,16 @@ class Panel(Gtk.Window):
         return True
 
     def _do_scan(self):
-        if self.snap and not self.snap["wireless_enabled"]:
+        if not self.snap or not self.snap["wireless_enabled"]:
             return
         self._scan_asked = boottime_ms()
-        self.nm.request_scan()
+        dev = self._wifi_dev()
+        if dev:
+            self.nm.request_scan(dev)
 
     def _on_nm_signal(self, member):
         if member in ("NewConnection", "ConnectionRemoved"):
-            self.nm.reload_saved()
+            self._saved_read.ask()
         # Coalesce: a single scan completing emits a PropertiesChanged per
         # access point, so an un-debounced handler would redraw the list dozens
         # of times in the same millisecond.
@@ -1118,9 +1125,30 @@ class Panel(Gtk.Window):
 
     # -- rendering -----------------------------------------------------------
     def refresh(self):
-        snap = self.nm.snapshot()
-        self.snap = snap
+        """Read everything again. Each part is drawn when its answer arrives."""
+        self._nm_read.ask()
+        self._bt_read.ask()
+        self._render_sound()
+        self._render_display()
 
+    def render(self):
+        """Draw the last answers again, for a change made in the panel itself."""
+        if self.snap:
+            self._render_nm(self.snap)
+        self._render_bt(self.bt_snap)
+
+    def _got_nm(self, snap):
+        self.snap = snap
+        self._render_nm(snap)
+        if self._scan_due and self.is_open():
+            self._scan_due = False
+            self._do_scan()
+
+    def _got_bt(self, snap):
+        self.bt_snap = snap
+        self._render_bt(snap)
+
+    def _render_nm(self, snap):
         # Blocked while set programmatically, or reflecting NM's state back into
         # the widget would immediately look like the user had flipped it.
         self.switch.handler_block(self._switch_handler)
@@ -1145,9 +1173,6 @@ class Panel(Gtk.Window):
         self._render_wifi(snap)
         self._render_eth(snap)
         self._render_vpn(snap)
-        self._render_bt()
-        self._render_sound()
-        self._render_display()
         self._render_footer(snap)
 
     def _render_wifi(self, snap):
@@ -1320,9 +1345,7 @@ class Panel(Gtk.Window):
                                 [("Connect", None, lambda e=entry: self._vpn_up(e))])
             row.revealer.set_reveal_child(self.expanded == key)
 
-    def _render_bt(self):
-        snap = self.bt.snapshot()
-        self.bt_snap = snap
+    def _render_bt(self, snap):
         have = snap["hardware"]
         self.bt_rule.set_visible(have)
         self.bt_header.set_visible(have)
@@ -1602,6 +1625,7 @@ class Panel(Gtk.Window):
     def _on_switch(self, switch, _param):
         self.error = None
         self.nm.set_wireless_enabled(switch.get_active(), self._done)
+        self._nm_read.discard()  # or the old state would flip the switch back
 
     def _open_settings(self, *_a):
         self.hide_panel()
@@ -1618,7 +1642,7 @@ class Panel(Gtk.Window):
     def _begin(self, key, message):
         self.busy = (key, message)
         self.error = None
-        self.refresh()
+        self.render()
 
     def _done(self, err):
         self.busy = None
@@ -1710,7 +1734,7 @@ class Panel(Gtk.Window):
             state["left"] -= 1
             state["err"] = state["err"] or err
             if state["left"] == 0:
-                self.nm.reload_saved()
+                self._saved_read.ask()
                 self._done(state["err"])
 
         for path in remaining:

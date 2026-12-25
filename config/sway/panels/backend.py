@@ -176,6 +176,41 @@ def boottime_ms():
     import time
     return int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000)
 
+class Reader:
+    """Runs one asynchronous read at a time.
+
+    Asking while one is out repeats it afterwards. So results cannot overtake
+    each other, the last one always postdates the last ask, and a daemon slower
+    than the panel asks still gets its answers drawn.
+    """
+
+    def __init__(self, read, done):
+        self._read = read    # takes the callback for its result
+        self._done = done
+        self._busy = False
+        self._again = False
+        self._discarded = False
+
+    def ask(self):
+        if self._busy:
+            self._again = True
+            return
+        self._busy = True
+        self._read(self._finished)
+
+    def discard(self):
+        """Something just changed, so a result on its way is already stale."""
+        self._again = self._discarded = self._busy
+
+    def _finished(self, *result):
+        discarded, again = self._discarded, self._again
+        self._busy = self._again = self._discarded = False
+        if not discarded:
+            self._done(*result)
+        if again:
+            self.ask()
+
+
 # =============================================================================
 #  NetworkManager
 # =============================================================================
@@ -184,23 +219,24 @@ class NetworkManager:
 
     Reads go through ONE `GetManagedObjects` call on org.freedesktop.DBus's
     ObjectManager at /org/freedesktop, which NetworkManager implements. That is
-    not a micro-optimization, it is what makes a synchronous read acceptable at
-    all -- measured on this box:
+    not a micro-optimization -- measured on this box:
 
         per-object GetAll, 4 APs .............  15.8 ms
         GetManagedObjects, 103 objects .......  16.6 ms (78 ms cold, once)
 
     The first number scales with the number of access points, so a cafe with 40
-    of them costs ~110 ms of frozen UI per refresh; the second scales with the
-    total object count and barely moves. One call is also atomic, so the AP list
+    of them costs ~110 ms per refresh; the second scales with the total object
+    count and barely moves. One call is also atomic, so the AP list
     and the active-connection list can never disagree about what is connected.
 
     SAVED CONNECTIONS ARE THE EXCEPTION AND ARE CACHED. Their settings are not
     D-Bus properties -- each one needs its own GetSettings call, and with 25
     saved profiles here that is ~65 ms. They change only when a profile is added
-    or deleted, so the cache is built once at startup (while the server is
-    hidden and nobody is waiting) and rebuilt on NewConnection /
-    ConnectionRemoved.
+    or deleted, so the cache is read at startup, on every open, and on
+    NewConnection / ConnectionRemoved.
+
+    Every read is asynchronous: these numbers are for an idle machine, and a
+    NetworkManager that is slow to answer must not freeze the panel.
     """
 
     def __init__(self):
@@ -208,12 +244,18 @@ class NetworkManager:
         self._subs = []
         self.saved_wifi = {}   # ssid str -> [{path, id, key_mgmt}]
         self.saved_vpn = []    # [{path, id, type}]
-        self.reload_saved()
 
     # -- low-level -----------------------------------------------------------
-    def _call(self, path, iface, method, args=None, timeout=4000):
-        return self.bus.call_sync(NM, path, iface, method, args, None,
-                                  Gio.DBusCallFlags.NONE, timeout, None)
+    def _read(self, path, iface, method, args, done):
+        """Pass done what a method returns, or None if the call failed."""
+        def _cb(_src, res):
+            try:
+                value = self.bus.call_finish(res).unpack()[0]
+            except GLib.Error:
+                value = None
+            done(value)
+        self.bus.call(NM, path, iface, method, args, None,
+                      Gio.DBusCallFlags.NONE, 4000, None, _cb)
 
     def _call_async(self, path, iface, method, args, done=None, timeout=45000):
         """Fire a method and report failure to `done`, never blocking the UI.
@@ -235,23 +277,32 @@ class NetworkManager:
         self.bus.call(NM, path, iface, method, args, None,
                       Gio.DBusCallFlags.NONE, timeout, None, _cb)
 
-    def _get(self, path, iface, name):
-        return self._call(path, I_PROPS, "Get",
-                          GLib.Variant("(ss)", (iface, name))).unpack()[0]
-
     # -- saved connections ---------------------------------------------------
-    def reload_saved(self):
+    def reload_saved(self, done):
         """Rebuild the SSID -> saved-profile map. See the class docstring."""
+        def got_paths(paths):
+            settings = {}
+
+            def got_settings(path, s):
+                settings[path] = s
+                if len(settings) == len(paths):
+                    self._index_saved([(p, settings[p]) for p in paths])
+                    done()
+
+            for path in paths or ():
+                self._read(path, I_CONN, "GetSettings", None,
+                           lambda s, path=path: got_settings(path, s))
+            if not paths:
+                self._index_saved([])
+                done()
+        self._read(NM_SETTINGS_PATH, I_PROPS, "Get",
+                   GLib.Variant("(ss)", (I_SETTINGS, "Connections")), got_paths)
+
+    def _index_saved(self, profiles):
         self.saved_wifi = {}
         self.saved_vpn = []
-        try:
-            paths = self._get(NM_SETTINGS_PATH, I_SETTINGS, "Connections")
-        except GLib.Error:
-            return
-        for path in paths:
-            try:
-                s = self._call(path, I_CONN, "GetSettings").unpack()[0]
-            except GLib.Error:
+        for path, s in profiles:
+            if s is None:
                 continue  # deleted between the list and the read
             conn = s.get("connection", {})
             ctype = conn.get("type", "")
@@ -281,17 +332,18 @@ class NetworkManager:
         self.saved_vpn.sort(key=lambda c: c["id"].lower())
 
     # -- the snapshot --------------------------------------------------------
-    def snapshot(self):
-        """One atomic read of everything the UI draws. Never raises."""
+    def snapshot(self, done):
+        """Pass done one atomic read of everything the UI draws."""
+        self._read("/org/freedesktop", I_OBJMGR, "GetManagedObjects", None,
+                   lambda objs: done(self._describe(objs)))
+
+    def _describe(self, objs):
         snap = {
             "ok": False, "wireless_enabled": False, "wireless_hw": True,
             "wifi_dev": None, "aps": [], "ethernet": [], "vpn": [],
             "active_ssid": None, "active_state": None, "last_scan": -1,
         }
-        try:
-            objs = self._call("/org/freedesktop", I_OBJMGR,
-                              "GetManagedObjects").unpack()[0]
-        except GLib.Error:
+        if objs is None:
             return snap  # NM down or restarting: the UI shows the offline state
         snap["ok"] = True
 
@@ -460,21 +512,12 @@ class NetworkManager:
                                                 GLib.Variant("b", on))),
                          done, timeout=8000)
 
-    def request_scan(self):
-        dev = None
-        try:
-            for d in self._get(NM_PATH, I_NM, "Devices"):
-                if self._get(d, I_DEV, "DeviceType") == DEV_WIFI:
-                    dev = d
-                    break
-        except GLib.Error:
-            return
-        if dev:
-            # Failure here is routine and must stay silent: NM rate-limits
-            # scanning, and a refused rescan simply means the list you already
-            # have is recent enough.
-            self._call_async(dev, I_WIFI, "RequestScan",
-                             GLib.Variant("(a{sv})", ({},)), None, timeout=8000)
+    def request_scan(self, dev_path):
+        # Failure here is routine and must stay silent: NM rate-limits
+        # scanning, and a refused rescan simply means the list you already
+        # have is recent enough.
+        self._call_async(dev_path, I_WIFI, "RequestScan",
+                         GLib.Variant("(a{sv})", ({},)), None, timeout=8000)
 
     def activate(self, conn_path, dev_path, ap_path="/", done=None):
         self._call_async(NM_PATH, I_NM, "ActivateConnection",
@@ -561,19 +604,25 @@ class Bluetooth:
         self.bus.call(dest, path, iface, method, args, None, flags, timeout,
                       None, _cb)
 
-    def snapshot(self):
-        """One GetManagedObjects read of the first adapter. Never raises."""
+    def snapshot(self, done):
+        """Pass done one GetManagedObjects read of the first adapter."""
+        if not self.running:
+            done(self._describe({}))
+            return
+
+        def _cb(_src, res):
+            try:
+                objs = self.bus.call_finish(res).unpack()[0]
+            except GLib.Error:
+                objs = {}
+            done(self._describe(objs))
+        self.bus.call(BLUEZ, "/", I_OBJMGR, "GetManagedObjects", None, None,
+                      Gio.DBusCallFlags.NONE, 4000, None, _cb)
+
+    def _describe(self, objs):
         snap = {"hardware": self.hardware(), "running": self.running,
                 "adapter": None, "powered": False, "blocked": False,
                 "devices": []}
-        if not self.running:
-            return snap
-        try:
-            objs = self.bus.call_sync(BLUEZ, "/", I_OBJMGR, "GetManagedObjects",
-                                      None, None, Gio.DBusCallFlags.NONE, 4000,
-                                      None).unpack()[0]
-        except GLib.Error:
-            return snap
         adapters = sorted(p for p, i in objs.items() if I_ADAPTER in i)
         if not adapters:
             return snap  # bluetoothd owns its name before it registers adapters

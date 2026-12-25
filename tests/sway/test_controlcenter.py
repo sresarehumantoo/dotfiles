@@ -38,10 +38,12 @@ def wifi_row(cc):
 @pytest.fixture
 def panel(cc):
     p = cc.Panel.__new__(cc.Panel)
-    for name in ("nm", "bt", "audio", "fade", "refresh", "set_expanded",
-                 "_render_bt", "_render_sound"):
+    for name in ("nm", "bt", "audio", "fade", "refresh", "render",
+                 "set_expanded", "_saved_read", "_render_sound"):
         setattr(p, name, mock.MagicMock())
     p.snap = None
+    p.bt_snap = None
+    p._scan_due = False
     p.expanded = None
     p.error = None
     p.busy = None
@@ -120,6 +122,197 @@ def test_a_bluetooth_start_that_expired_can_be_retried(cc, panel):
 
     panel._bt_service(True)
     assert len(cc.GLib.pending(panel._bt_start_expired)) == 1
+
+
+WIFI_ON = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/1"}}
+
+
+@pytest.fixture
+def live(cc, panel):
+    """The panel with its real reads, whose answers a test sends itself."""
+    del panel.refresh, panel.render
+    panel._render_nm = mock.MagicMock()
+    panel._render_bt = mock.MagicMock()
+    panel._render_display = mock.MagicMock()
+    panel.switch = mock.MagicMock()
+    panel._nm_read = cc.Reader(panel.nm.snapshot, panel._got_nm)
+    panel._bt_read = cc.Reader(panel.bt.snapshot, panel._got_bt)
+    return panel
+
+
+def answer(read, *result):
+    """Reply to the latest call of an asynchronous read."""
+    read.call_args.args[0](*result)
+
+
+def test_opening_does_not_wait_for_networkmanager(live):
+    live.show_panel()
+    assert live.is_open()
+    live._render_nm.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    assert live.snap is WIFI_ON
+    live._render_nm.assert_called_once()
+
+
+def test_opening_scans_the_device_in_the_first_answer(live):
+    live.snap = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/gone"}}
+    live.show_panel()
+    live.nm.request_scan.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    live.refresh()
+    answer(live.nm.snapshot, WIFI_ON)
+    live.nm.request_scan.assert_called_once_with("/dev/1")
+
+
+def test_an_answer_after_closing_does_not_scan(live):
+    live.show_panel()
+    live.hide_panel()
+    answer(live.nm.snapshot, WIFI_ON)
+    live.nm.request_scan.assert_not_called()
+
+
+def test_an_answer_from_before_the_wifi_switch_is_not_drawn(live):
+    live.refresh()
+    live._on_switch(live.switch, None)
+    answer(live.nm.snapshot, WIFI_ON)
+    live._render_nm.assert_not_called()
+
+    answer(live.nm.snapshot, dict(WIFI_ON, wireless_enabled=False))
+    live._render_nm.assert_called_once()
+    assert not live.snap["wireless_enabled"]
+
+
+def test_an_action_shows_as_busy_before_any_answer(live):
+    live.snap = WIFI_ON
+    live._begin(b"cafe", "Connecting to cafe")
+    live._render_nm.assert_called_once()
+
+
+@pytest.fixture
+def read(backend):
+    calls, results = [], []
+    reader = backend.Reader(calls.append, results.append)
+    return reader, calls, results
+
+
+def test_reads_do_not_overlap(read):
+    reader, calls, results = read
+    for _ in range(3):
+        reader.ask()
+    assert len(calls) == 1
+
+    calls[0]("old")
+    assert len(calls) == 2
+    calls[1]("new")
+    assert len(calls) == 2
+    assert results == ["old", "new"]
+
+
+def test_a_discarded_read_is_repeated(read):
+    reader, calls, results = read
+    reader.ask()
+    reader.discard()
+    calls[0]("stale")
+    calls[1]("fresh")
+    assert results == ["fresh"]
+
+
+def test_discarding_with_nothing_out_reads_nothing(read):
+    reader, calls, _results = read
+    reader.discard()
+    reader.ask()
+    calls[0]("fresh")
+    assert len(calls) == 1
+
+
+class FakeBus:
+    """Holds each asynchronous call until the test replies to it."""
+
+    def __init__(self, error):
+        self.error = error
+        self.calls = []
+
+    def call(self, *args):
+        self.calls.append(args)
+
+    def call_finish(self, res):
+        if res is None:
+            raise self.error()
+        return mock.MagicMock(unpack=lambda: (res,))
+
+    def reply(self, call, value):
+        call[-1](self, value)
+
+
+@pytest.fixture
+def nm(backend):
+    bus = FakeBus(backend.GLib.Error)
+    backend.Gio.bus_get_sync = lambda *_args: bus
+    return backend.NetworkManager()
+
+
+def wifi_profile(ssid, name):
+    return {"connection": {"type": "802-11-wireless", "id": name},
+            "802-11-wireless": {"ssid": ssid}}
+
+
+def test_saved_profiles_keep_their_order(nm):
+    done = mock.MagicMock()
+    nm.reload_saved(done)
+    listing, = nm.bus.calls
+    nm.bus.reply(listing, ["/1", "/2", "/3"])
+    _listing, first, second, third = nm.bus.calls
+
+    nm.bus.reply(third, wifi_profile(b"cafe", "cafe 2"))
+    nm.bus.reply(second, None)
+    done.assert_not_called()
+    nm.bus.reply(first, wifi_profile(b"cafe", "cafe"))
+
+    done.assert_called_once_with()
+    assert [c["id"] for c in nm.saved_wifi[b"cafe"]] == ["cafe", "cafe 2"]
+
+
+@pytest.mark.parametrize("listing", [None, []])
+def test_no_saved_profiles_still_answers(nm, listing):
+    nm.saved_wifi = {b"gone": []}
+    done = mock.MagicMock()
+    nm.reload_saved(done)
+    nm.bus.reply(nm.bus.calls[0], listing)
+    done.assert_called_once_with()
+    assert nm.saved_wifi == {}
+
+
+def test_a_silent_networkmanager_is_reported(nm):
+    done = mock.MagicMock()
+    nm.snapshot(done)
+    nm.bus.reply(nm.bus.calls[0], None)
+    snap, = done.call_args.args
+    assert not snap["ok"]
+
+
+@pytest.fixture
+def bt(backend):
+    return backend.Bluetooth(FakeBus(backend.GLib.Error), mock.MagicMock())
+
+
+def test_bluetooth_answers_at_once_while_bluetoothd_is_down(bt):
+    done = mock.MagicMock()
+    bt.snapshot(done)
+    snap, = done.call_args.args
+    assert snap["adapter"] is None
+    assert bt.bus.calls == []
+
+
+def test_bluetoothd_exiting_during_a_read(bt):
+    done = mock.MagicMock()
+    bt._appeared()
+    bt.snapshot(done)
+    bt._vanished()
+    bt.bus.reply(bt.bus.calls[0], None)
+    snap, = done.call_args.args
+    assert not snap["running"]
 
 
 PSK = 0x100
