@@ -344,7 +344,7 @@ window#waybar {
 #custom-network.disconnected,
 #pulseaudio.muted,
 #idle_inhibitor {
-    color: @overlay;
+    color: @subtext;
 }
 
 #idle_inhibitor,
@@ -391,10 +391,6 @@ window#waybar {
     font-style: italic;
 }
 
-#mpris.paused {
-    color: @overlay;
-}
-
 #idle_inhibitor.activated {
     color: @yellow;
 }
@@ -406,14 +402,6 @@ window#waybar {
 #custom-notification.notification {
     color: @yellow;
     font-weight: bold;
-}
-
-#custom-notification.dnd-none,
-#custom-notification.dnd-notification,
-#custom-notification.dnd-inhibited-none,
-#custom-notification.dnd-inhibited-notification {
-    color: @overlay;
-    font-weight: normal;
 }
 
 #custom-notification.inhibited-none,
