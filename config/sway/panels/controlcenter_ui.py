@@ -880,6 +880,14 @@ class Panel(layer_shell.LayerPanel):
                        self.sound_heading, self.sound_box,
                        self.display_heading, self.display_box):
             widget.set_no_show_all(True)
+        # Nothing is known yet, and a slow daemon can leave it so on the first
+        # open.
+        for widget in (self.scroller, self.eth_heading, self.eth_box,
+                       self.vpn_heading, self.vpn_box,
+                       self.known_heading, self.known_box,
+                       self.other_heading, self.other_box):
+            widget.hide()
+        self.switch.set_sensitive(False)
         self.hide()
 
         # Read now, so that the first open has something to draw.
@@ -999,6 +1007,8 @@ class Panel(layer_shell.LayerPanel):
         self._render_bt(self.bt_snap)
 
     def _got_nm(self, snap):
+        if self.snap and snap["ok"] and not self.snap["ok"]:
+            self._saved_read.ask()  # they could not be read while it was down
         self.snap = snap
         self._render_nm(snap)
         if self._scan_due and self.is_open():
@@ -1024,6 +1034,8 @@ class Panel(layer_shell.LayerPanel):
                 "  ·  ".join(x for x in (snap["active_ssid"],
                                         (wifi_dev.get("ip") or "").split("/")[0])
                             if x))
+        elif not snap["ok"]:
+            self.subtitle.set_text("")
         elif not snap["wireless_hw"]:
             self.subtitle.set_text("Blocked by the hardware switch")
         elif not snap["wireless_enabled"]:
@@ -1211,6 +1223,8 @@ class Panel(layer_shell.LayerPanel):
         self.bt_rule.set_visible(have)
         self.bt_header.set_visible(have)
         powered = snap["adapter"] is not None and snap["powered"]
+        # False until bluetoothd has been looked up, and read if it is running.
+        known = snap["running"] is not None and snap["running"] == self.bt.running
         if self._bt_pending == "start" and snap["adapter"] is not None:
             self._bt_pending = None
             if not powered:
@@ -1221,7 +1235,7 @@ class Panel(layer_shell.LayerPanel):
         self.bt_switch.handler_block(self._bt_switch_handler)
         self.bt_switch.set_active(powered or self._bt_pending == "start")
         self.bt_switch.handler_unblock(self._bt_switch_handler)
-        self.bt_switch.set_sensitive(self._bt_pending is None
+        self.bt_switch.set_sensitive(known and self._bt_pending is None
                                      and not snap["blocked"])
 
         connected = [d["name"] for d in snap["devices"] if d["connected"]]
@@ -1229,6 +1243,8 @@ class Panel(layer_shell.LayerPanel):
             self.bt_subtitle.set_text("Starting…")
         elif self._bt_pending == "stop":
             self.bt_subtitle.set_text("Stopping…")
+        elif not known:
+            self.bt_subtitle.set_text("")
         elif snap["blocked"]:
             self.bt_subtitle.set_text("Blocked by rfkill")
         elif not powered:
@@ -1506,6 +1522,8 @@ class Panel(layer_shell.LayerPanel):
         self.render()
 
     def _done(self, err):
+        self._nm_read.discard()
+        self._bt_read.discard()
         self.busy = None
         self.error = friendly_error(err) if err else None
         if not err:
@@ -1602,14 +1620,17 @@ class Panel(layer_shell.LayerPanel):
             self.nm.delete_connection(path, one_done)
 
     def _on_bt_change(self):
-        """org.bluez came or went. Nothing to draw while hidden."""
+        """org.bluez came or went, or was just looked up for the first time."""
         if self.is_open():
             self._on_nm_signal("NameOwnerChanged")
+        else:
+            self._bt_read.ask()
 
     def _on_bt_switch(self, switch, _param):
         on = switch.get_active()
         snap = self.bt_snap
         self.error = None
+        self._bt_read.discard()  # as in _on_switch
         if on and snap["adapter"] is not None:
             self.bt.set_powered(snap["adapter"], True, self._done)
             return

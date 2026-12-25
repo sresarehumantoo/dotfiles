@@ -39,7 +39,8 @@ def wifi_row(cc):
 def panel(cc):
     p = cc.Panel.__new__(cc.Panel)
     for name in ("nm", "bt", "audio", "fade", "refresh", "render",
-                 "set_expanded", "_saved_read", "_render_sound"):
+                 "set_expanded", "_nm_read", "_bt_read", "_saved_read",
+                 "_render_sound"):
         setattr(p, name, mock.MagicMock())
     p.snap = None
     p.bt_snap = None
@@ -124,7 +125,7 @@ def test_a_bluetooth_start_that_expired_can_be_retried(cc, panel):
     assert len(cc.GLib.pending(panel._bt_start_expired)) == 1
 
 
-WIFI_ON = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/1"}}
+WIFI_ON = {"ok": True, "wireless_enabled": True, "wifi_dev": {"path": "/dev/1"}}
 
 
 @pytest.fixture
@@ -156,7 +157,7 @@ def test_opening_does_not_wait_for_networkmanager(live):
 
 
 def test_opening_scans_the_device_in_the_first_answer(live):
-    live.snap = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/gone"}}
+    live.snap = dict(WIFI_ON, wifi_dev={"path": "/dev/gone"})
     live.show_panel()
     live.nm.request_scan.assert_not_called()
 
@@ -182,6 +183,114 @@ def test_an_answer_from_before_the_wifi_switch_is_not_drawn(live):
     answer(live.nm.snapshot, dict(WIFI_ON, wireless_enabled=False))
     live._render_nm.assert_called_once()
     assert not live.snap["wireless_enabled"]
+
+
+def test_opening_draws_the_last_known_state(live):
+    live.snap = WIFI_ON
+    live.bt_snap = {"adapter": None}
+    live.show_panel()
+    live._render_nm.assert_called_once_with(WIFI_ON)
+    live._render_bt.assert_called_once_with({"adapter": None})
+
+
+@pytest.mark.parametrize("snap, on", [
+    ({"adapter": "/hci0", "powered": False, "running": True}, True),
+    ({"adapter": "/hci0", "powered": True, "running": True}, False),
+])
+def test_an_answer_from_before_the_bluetooth_switch_is_not_drawn(live, snap, on):
+    live.bt_snap = snap
+    live.refresh()
+    live._on_bt_switch(mock.MagicMock(get_active=lambda: on), None)
+    live._render_bt.reset_mock()
+    answer(live.bt.snapshot, snap)
+    live._render_bt.assert_not_called()
+
+    answer(live.bt.snapshot, dict(snap, powered=on))
+    live._render_bt.assert_called_once()
+
+
+def test_an_answer_from_before_an_action_ended_is_not_drawn(live):
+    live.snap = WIFI_ON
+    live._begin(b"cafe", "Connecting to cafe")
+    live.refresh()
+    live._done(None)
+    live._render_nm.reset_mock()
+    live._render_bt.reset_mock()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    answer(live.bt.snapshot, {"adapter": None})
+    live._render_nm.assert_not_called()
+    live._render_bt.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    answer(live.bt.snapshot, {"adapter": None})
+    live._render_nm.assert_called_once()
+    live._render_bt.assert_called_once()
+
+
+def test_saved_profiles_are_read_again_when_networkmanager_returns(live):
+    live.refresh()
+    for ok in (True, False, False):
+        answer(live.nm.snapshot, dict(WIFI_ON, ok=ok))
+        live.refresh()
+    live._saved_read.ask.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    live._saved_read.ask.assert_called_once()
+
+
+def test_hiding_stops_the_signals(panel):
+    panel.show_panel()
+    panel.hide_panel()
+    panel.nm.unsubscribe.assert_called_once()
+    panel.bt.unsubscribe.assert_called_once()
+
+
+@pytest.fixture
+def cold(cc):
+    """A panel just built, with neither daemon heard from."""
+    cc.Bluetooth.hardware = staticmethod(lambda: True)
+    cc.Backlight.available = False
+    return cc.Panel(mock.MagicMock())
+
+
+def test_nothing_is_claimed_before_networkmanager_answers(cold):
+    cold.show_panel()
+    for group in ("known", "other", "eth", "vpn"):
+        assert not getattr(cold, group + "_heading").visible
+    assert not cold.switch.sensitive
+
+
+def test_a_silent_networkmanager_does_not_read_as_wifi_off(cc, cold):
+    answer(cold.nm.snapshot, cc.NetworkManager._describe(mock.MagicMock(), None))
+    cold.subtitle.set_text.assert_called_once_with("")
+    cold.placeholder.set_text.assert_called_once_with(
+        "NetworkManager is not responding")
+
+
+def test_bluetooth_is_not_called_off_before_it_is_known(cold):
+    cold.show_panel()
+    assert not cold.bt_switch.sensitive
+    cold.bt_subtitle.set_text.assert_called_with("")
+
+    cold.bt._vanished()
+    cold._coalesced()
+    assert cold.bt_switch.sensitive
+    cold.bt_subtitle.set_text.assert_called_with("Off")
+
+
+def test_a_running_bluetoothd_is_read_before_the_first_open(cold):
+    cold.bt._appeared()
+    cold.bt.bus.call.assert_called_once()
+
+
+def test_the_bluetooth_switch_waits_for_a_bluetoothd_that_just_started(cold):
+    cold.bt._vanished()
+    cold.show_panel()
+    assert cold.bt_switch.sensitive
+    cold.bt._appeared()
+    cold.render()
+    assert not cold.bt_switch.sensitive
 
 
 def test_an_action_shows_as_busy_before_any_answer(live):
