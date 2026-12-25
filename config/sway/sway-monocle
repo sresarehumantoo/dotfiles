@@ -95,9 +95,14 @@ another therefore tiles normally; press $mod+m again to restack.
 #                                                                          #
 #  sway accepts `bindsym` and `unbindsym` at RUNTIME over IPC (verified,    #
 #  both return success), so this installs its shadow bindings when monocle  #
-#  turns on and removes them when it turns off. Monocle costs exactly       #
-#  nothing when it is off — the config's own bindings are in force,         #
-#  handled inside sway with no process spawned at all.                     #
+#  turns on and removes them when it turns off. While it is off the         #
+#  config's own bindings are in force, handled inside sway with no process  #
+#  spawned at all.                                                         #
+#                                                                          #
+#  A shadow binding is a `nop` carrying the command. sway publishes every   #
+#  binding it runs as an event, and the daemon acts on that one, so a step  #
+#  does not start an interpreter either. With no daemon to listen, the      #
+#  bindings `exec` this script instead.                                    #
 #                                                                          #
 #  ⚠ THE SHADOWED BINDINGS ARE READ FROM SWAY, NOT HARDCODED. `swaymsg -t   #
 #  get_config` returns the raw config text; this parses the `bindsym` lines #
@@ -113,10 +118,15 @@ Usage:
     sway-monocle toggle             monocle on/off for the focused workspace
     sway-monocle on | off
     sway-monocle status             prints "on" or "off" for the focused ws
-    sway-monocle focus <direction>  navigate    (installed by the daemon)
-    sway-monocle move  <direction>  reorder     (installed by the daemon)
+    sway-monocle focus <direction>  navigate
+    sway-monocle move  <direction>  reorder
+
+Everything but `status` is handed to the daemon when one is running, and done
+in this process when not.
 """
 
+import fcntl
+import itertools
 import json
 import os
 import re
@@ -135,8 +145,10 @@ FORWARD = ("right", "down")
 
 
 def runtime_dir():
+    """One directory per sway: two sessions can share XDG_RUNTIME_DIR, and each needs
+    its own daemon, and a record of its own windows."""
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}"
-    d = os.path.join(base, APP_ID)
+    d = os.path.join(base, APP_ID, os.path.basename(os.environ.get("SWAYSOCK", "")))
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -168,15 +180,14 @@ def swaymsg(*args, parse=True):
 
 
 # ── monocle state ─────────────────────────────────────────────────────────
-# {workspace_name: {"shown": con_id, "anchor": con_id | None}} for every
-# workspace currently in monocle. `anchor` is the window the shown one sat
-# immediately after in the tiling when it was floated, and it is what makes the
-# layout survive a cycle — see the hazard block at the top.
+# {workspace_name: {"order": [con_id, ...], "shown": con_id}} for every workspace
+# currently in monocle. `order` holds the windows monocle floated, left to
+# right; any other floating window on the workspace is not monocle's to touch.
 #
 # It lives in a FILE rather than in the daemon's memory, and that is deliberate:
-# the client commands (toggle, focus, move) run as separate short-lived
-# processes and need the same answer the daemon has. A file both of them read is
-# simpler and less breakable than a socket protocol.
+# it is what lets the next daemon clean up after one that died, and lets a client
+# answer `status` or work with no daemon at all. While a daemon runs, only the
+# daemon writes it.
 
 def read_state():
     try:
@@ -228,6 +239,27 @@ def _walk(node, out, ws=None, floating=False):
         _walk(child, out, ws, True)
 
 
+def windows():
+    """[(workspace, node, is_floating)] for every window, in tree order, or None.
+
+    ⚠ None MEANS "SWAY DID NOT ANSWER", AND THAT IS NOT THE SAME AS AN EMPTY
+    WORKSPACE. `swaymsg` here never raises (see its header), so a timeout or a
+    compositor on its way out comes back as no tree — which, flattened to [],
+    reads exactly like a workspace whose last window just closed. Harmless for
+    a geometry lookup; not harmless for the auto drop-out in sync(), which
+    tears monocle down the moment it sees fewer than two windows.
+
+    With no output left the tree holds only sway's own `__i3`. The windows still
+    exist and come back with the next output, so that is no answer either.
+    """
+    tree = swaymsg("-t", "get_tree")
+    if not tree or all(output["name"] == "__i3" for output in tree["nodes"]):
+        return None
+    found = []
+    _walk(tree, found)
+    return found
+
+
 def windows_on(ws_name):
     """Tiled windows of a workspace, in tree order.
 
@@ -236,50 +268,22 @@ def windows_on(ws_name):
     it in would make the cycle length change depending on whether a dialog
     happens to be open.
     """
-    tree = swaymsg("-t", "get_tree")
-    if not tree:
-        return []
-    found = []
-    _walk(tree, found)
-    return [n for w, n, floating in found if w == ws_name and not floating]
-
-
-def windows_for(ws_name):
-    """Every window of a workspace, tiled or floating, in tree order — or None.
-
-    While monocle is on the workspace's windows are ALL floating, so
-    `windows_on()` returns nothing — anything reconciling the recorded order
-    against reality has to look at both arrays.
-
-    ⚠ None MEANS "SWAY DID NOT ANSWER", AND THAT IS NOT THE SAME AS AN EMPTY
-    WORKSPACE. `swaymsg` here never raises (see its header), so a timeout or a
-    compositor on its way out comes back as no tree — which, flattened to [],
-    reads exactly like a workspace whose last window just closed. Harmless for
-    a geometry lookup; not harmless for the auto drop-out in serve(), which
-    tears monocle down the moment it sees fewer than two windows.
-    """
-    tree = swaymsg("-t", "get_tree")
-    if not tree:
-        return None
-    found = []
-    _walk(tree, found)
-    return [n for w, n, _ in found if w == ws_name]
+    return [n for w, n, floating in windows() or []
+            if w == ws_name and not floating and not n.get("sticky")]
 
 
 def all_windows_on(ws_name):
-    """`windows_for()` with an unanswered query flattened to no windows.
+    """Every window of a workspace, tiled or floating.
 
-    Right for the geometry lookups in show()/reconcile(), which only ever ask
-    "where is this con_id now" and do nothing when there is no answer.
+    An unanswered query reads as no windows. Right for the geometry lookups in
+    show()/reconcile(), which only ever ask "where is this con_id now" and do
+    nothing when there is no answer.
     """
-    return windows_for(ws_name) or []
+    return [n for w, n, _ in windows() or [] if w == ws_name]
 
 
-def focused_window(ws_name):
-    for n in windows_on(ws_name):
-        if n.get("focused"):
-            return n
-    return None
+def focused_window():
+    return next((n["id"] for _, n, _ in windows() or [] if n.get("focused")), None)
 
 
 # ── shadow bindings ───────────────────────────────────────────────────────
@@ -335,10 +339,17 @@ def self_path():
     return os.path.abspath(sys.argv[0])
 
 
+def bind(keys, *command):
+    """⚠ `mode default` names the mode to bind in. A bare `bindsym` goes into the
+    mode that is active, so leaving monocle in another one would put the focus
+    keys there and leave the shadows in the default mode."""
+    swaymsg("mode", "default", "bindsym", keys, *command, parse=False)
+
+
 def install_bindings():
+    prefix = f"nop {APP_ID}" if daemon_running() else f"exec {self_path()}"
     for keys, cmd, direction in config_bindings():
-        swaymsg("bindsym", keys, "exec",
-                f"{self_path()} {cmd} {direction}", parse=False)
+        bind(keys, f"{prefix} {cmd} {direction}")
 
 
 def remove_bindings():
@@ -349,7 +360,7 @@ def remove_bindings():
     would work but would also re-run every `exec_always` in the config.
     """
     for keys, cmd, direction in config_bindings():
-        swaymsg("bindsym", keys, cmd, direction, parse=False)
+        bind(keys, cmd, direction)
 
 
 # ── the mode itself ───────────────────────────────────────────────────────
@@ -361,9 +372,13 @@ def workspace_rect(ws_name):
     publishes the answer on the workspace node (measured 10,172 1900x1138 here
     against a 1920x1200 output at y=120), so monocle cannot drift out of step
     with waybar's exclusive zone or with `gaps inner`/`outer`/`top`.
+
+    ⚠ None for a workspace that is not on screen. `move absolute position`
+    re-homes a window onto whichever workspace its output is showing, so placing
+    one on a hidden workspace pulls it out of there.
     """
     for node in swaymsg("-t", "get_workspaces") or []:
-        if node.get("name") == ws_name:
+        if node.get("name") == ws_name and node.get("visible"):
             return node.get("rect")
     return None
 
@@ -380,7 +395,8 @@ def float_over(ws_name, cid, rect=None):
     command returning success.
     """
     rect = rect or workspace_rect(ws_name)
-    if not rect or not cid:
+    if not rect:
+        swaymsg(f"[con_id={cid}] floating enable", parse=False)
         return
     swaymsg(f"[con_id={cid}] floating enable"
             f", resize set width {rect['width']} px height {rect['height']} px"
@@ -437,10 +453,7 @@ def show(ws_name, cid, rect=None):
     # not a poll; it exits as soon as the geometry agrees, which is the first
     # attempt in the steady state.
     for _ in range(3):
-        swaymsg(f"[con_id={cid}] resize set width {rect['width']} px"
-                f" height {rect['height']} px"
-                f", move absolute position {rect['x']} px {rect['y']} px",
-                parse=False)
+        float_over(ws_name, cid, rect)
         got = next((n for n in all_windows_on(ws_name) if n["id"] == cid), None)
         if not got:
             break
@@ -459,12 +472,15 @@ def restore(order):
     w1, and so on. Without it they reinsert wherever focus happens to be and the
     row comes back shuffled.
     """
+    focused = focused_window()
     prev = None
     for cid in order:
         if prev:
             swaymsg(f"[con_id={prev}]", "focus", parse=False)
         swaymsg(f"[con_id={cid}]", "floating", "disable", parse=False)
         prev = cid
+    if focused:
+        swaymsg(f"[con_id={focused}]", "focus", parse=False)
 
 
 # ── the mode itself ───────────────────────────────────────────────────────
@@ -475,7 +491,7 @@ def enable(ws_name):
         return
     wins = windows_on(ws_name)
     # ⚠ MONOCLE NEEDS TWO WINDOWS, AND REFUSING HERE IS THE OTHER HALF OF THE
-    # AUTO DROP-OUT IN serve(). With one window there is nothing to stack and
+    # AUTO DROP-OUT IN sync(). With one window there is nothing to stack and
     # nothing to cycle: it would float the lone window onto the area — which
     # looks identical to the tiling it replaced — while shadowing the focus
     # keys and leaving the tiling tree empty. And it would be a state the
@@ -488,6 +504,9 @@ def enable(ws_name):
     rect = workspace_rect(ws_name)
     order = [n["id"] for n in wins]
     shown = next((n["id"] for n in wins if n.get("focused")), order[0])
+    # First, so the next daemon knows what to tile if this one is killed below.
+    state[ws_name] = {"order": order, "shown": shown}
+    write_state(state)
     # ⚠ FLOAT THE ONE BEING SHOWN *LAST*, AND THE ORDER IS THE WHOLE BUG.
     # `floating enable` raises the window it acts on, so floating the row in
     # tree order leaves the LAST window on top — and it is raised after `show()`
@@ -501,8 +520,6 @@ def enable(ws_name):
         if cid != shown:
             float_over(ws_name, cid, rect)
     float_over(ws_name, shown, rect)
-    state[ws_name] = {"order": order, "shown": shown}
-    write_state(state)
     install_bindings()
     show(ws_name, shown, rect)
 
@@ -510,22 +527,24 @@ def enable(ws_name):
 def disable(ws_name):
     state = read_state()
     entry = state.pop(ws_name, None)
-    write_state(state)
     if entry:
         restore(live_order(ws_name, entry.get("order", [])))
     # ⚠ Only give the keys back once NO workspace is in monocle. Turning it off
     # on one workspace must not un-shadow the keys for another still in it.
     if not state:
         remove_bindings()
+    # Last, so the next daemon finishes the job if this one is killed above.
+    write_state(state)
 
 
 # ⚠ ONE ATTEMPT PER DISTINCT TARGET, AND THIS BOUND IS NOT OPTIONAL.
 # reconcile() runs off events that a `place()` can itself provoke, so without a
 # memo a window that CANNOT reach the area — an XWayland client with size hints,
-# a dialog with a max size, and monocle floats every window on the workspace
-# including those — would be re-placed on every event for the life of the
-# session. Keyed by con_id, holding the last target we asked for; a new target
-# (the area really moved) clears the entry and earns a fresh attempt.
+# or any window with a maximum size — would be re-placed on every event for the
+# life of the session. Keyed by con_id, holding the last target we asked for; a
+# new target (the area really moved) earns a fresh attempt, and so does every
+# `output` event: an output that goes and returns leaves the window at its own
+# size with the target unchanged.
 _asked = {}
 
 
@@ -543,7 +562,7 @@ def reconcile(ws_name, entry):
 
     Two triggers, and they are not interchangeable:
       - An output change (dock plugged, resolution changed) DOES emit an IPC
-        event, and the serve() loop reconciles every workspace in state on it.
+        event, and the serve() loop syncs every workspace in state on it.
       - A layer surface changing its exclusive zone — waybar restarting taller,
         a panel appearing — emits NOTHING. There is no event to subscribe to,
         so that case is caught opportunistically on the next event of any kind.
@@ -581,29 +600,116 @@ def reconcile(ws_name, entry):
     return True
 
 
-def live_order(ws_name, order):
-    """`order` minus anything that has since closed, plus anything new, in order.
+def live_order(ws_name, order, found=None):
+    """`order` minus anything no longer here, plus any tiled window not in it yet.
 
     The recorded order is the source of truth for POSITION; the tree is the
     source of truth for EXISTENCE. Reconciling both here means a window closed
     behind the monocle cannot leave a dead con_id in the restore pass.
 
+    A floating window outside `order` is a dialog, or one the user floated, and
+    is left out. A tiled one was opened or moved here since and joins the stack.
+    A sticky window follows you between workspaces, so it belongs to none.
+
     ⚠ AN UNANSWERED QUERY RETURNS THE RECORDED ORDER UNCHANGED, NOT AN EMPTY
     LIST. No caller can tell the two apart from the result, and every caller
-    reads a short order as windows having gone away — serve() now drops out of
+    reads a short order as windows having gone away — sync() drops out of
     monocle on exactly that. Keeping what we already knew is the safe answer to
     "sway did not say".
     """
-    present = windows_for(ws_name)
-    if present is None:
+    found = found or windows()
+    if found is None:
         return list(order)
-    ids = [n["id"] for n in present]
-    live = set(ids)
-    known = set(order)
-    return [c for c in order if c in live] + [c for c in ids if c not in known]
+    here = {n["id"]: floating for w, n, floating in found
+            if w == ws_name and not n.get("sticky")}
+    return ([c for c in order if c in here]
+            + [c for c, floating in here.items() if not floating and c not in order])
 
 
-def step(direction):
+def sync(ws_name, entry):
+    """Bring one monocled workspace back in line with what is on it now.
+
+    Works from the tree rather than from the event, because the event does not
+    say which workspace its window is on, and a workspace can gain or lose
+    windows while another one has the focus.
+    """
+    known = entry["order"]
+    # ⚠ ONE LOOK AT THE TREE FOR BOTH. A window that turned sticky between two
+    # looks would drop out of the order without being released.
+    found = windows()
+    for w, n, floating in found or []:
+        if n["id"] not in known:
+            continue
+        if n.get("sticky"):
+            # Floating it afresh gives it back its own size.
+            swaymsg(f"[con_id={n['id']}] floating disable, floating enable", parse=False)
+        elif floating and w != ws_name:
+            swaymsg(f"[con_id={n['id']}]", "floating", "disable", parse=False)
+
+    order = live_order(ws_name, known, found)
+    # ⚠ AUTO DROP-OUT: A STACK OF ONE IS NOT A MONOCLE.
+    # Whatever took the count down, a single window has nothing to cycle
+    # and nothing to hide, so the mode is invisible while still costing the
+    # shadow bindings, an empty tiling tree, and a window left floating for
+    # no reason. disable() un-floats the survivor, so the workspace comes
+    # back to ordinary tiling by itself and $mod+m means what it says
+    # again. enable() refuses to enter this state in the first place, which
+    # is what keeps the two rules consistent.
+    #
+    # ⚠ CHECKED ON EVERY EVENT, NOT ONLY ON `close`. A window moved to
+    # another workspace emits `move`, not `close`, so a `close`-only rule
+    # would leave monocle stuck on there.
+    #
+    # ⚠ SAFE AGAINST A FAILED QUERY ONLY BECAUSE live_order() RETURNS THE
+    # RECORDED ORDER WHEN SWAY DOES NOT ANSWER. Were it to flatten that to
+    # [] — as all_windows_on() does — a swaymsg timeout would tear down a
+    # perfectly healthy monocle.
+    if len(order) < 2:
+        disable(ws_name)
+        return
+
+    # ⚠ A WINDOW THAT ARRIVES ON A WORKSPACE WITHOUT THE FOCUS STAYS TILED, under
+    # the stack, until it is stepped to or the workspace is visited. `floating
+    # enable` raises, and sway does not raise the window it focuses on a visit,
+    # so floating it now could leave it covering the one that has the keyboard.
+    arrived = [c for c in order if c not in known]
+    here = ws_name == focused_workspace()
+    focused = focused_window()
+    gone = entry["shown"] not in order
+    if here and arrived:
+        shown = arrived[-1]
+    elif gone and focused in order:
+        shown = focused
+    elif gone:
+        # Floating windows are listed bottom to top.
+        shown = ([n["id"] for n in all_windows_on(ws_name) if n["id"] in order] or order)[-1]
+    elif focused in order:
+        shown = focused
+    else:
+        shown = entry["shown"]
+
+    current = {"order": order, "shown": shown}
+    if current != entry:
+        state = read_state()
+        state[ws_name] = current
+        write_state(state)
+
+    if here and (arrived or gone and focused in order):
+        for cid in arrived:
+            float_over(ws_name, cid)
+        show(ws_name, shown)
+    elif shown != entry["shown"]:
+        float_over(ws_name, shown)
+    else:
+        # The no-event case: a layer surface's exclusive zone can change with
+        # nothing to subscribe to, so the stale area is caught here, on whatever
+        # the user does next. reconcile() is a no-op once the rects agree, and
+        # it will not re-attempt a target it has already failed, so this cannot
+        # turn a resize the client refuses into a loop.
+        reconcile(ws_name, current)
+
+
+def step(direction, times=1):
     """Raise the next stacked window, or fall through to sway when monocle is off.
 
     The fall-through matters: the shadow bindings are removed on the last
@@ -614,7 +720,8 @@ def step(direction):
     ws = focused_workspace()
     entry = state.get(ws)
     if not entry:
-        swaymsg("focus", direction, parse=False)
+        for _ in range(times):
+            swaymsg("focus", direction, parse=False)
         return
     order = live_order(ws, entry.get("order", []))
     if not order:
@@ -622,7 +729,7 @@ def step(direction):
     entry["order"] = order
     current = entry.get("shown")
     i = order.index(current) if current in order else 0
-    j = (i - 1 if direction in BACKWARD else i + 1) % len(order)
+    j = (i - times if direction in BACKWARD else i + times) % len(order)
     entry["shown"] = order[j]
     state[ws] = entry
     write_state(state)
@@ -656,151 +763,147 @@ def shift(direction):
 
 # ── the daemon ────────────────────────────────────────────────────────────
 #
-# It exists for the events a keybinding cannot see. Without it:
-#   * a window opened in monocle takes focus but is NOT fullscreen, so it
-#     appears behind the one that still is — the mode looks broken;
-#   * closing the visible window drops you back to the tiling underneath,
-#     because whatever gains focus is not fullscreen either.
-# Both are one `show()` on the newly focused window.
+# It exists for the events a keybinding cannot see: a window opened on, closed
+# on, or moved to or from a workspace in monocle, a focus change that did not
+# come from the shadow keys, an output change, and a config reload, which puts
+# the config's own focus keys back. It also runs the commands: the shadow keys
+# reach it as `binding` events and the client's as `tick` events, so a single
+# process changes the state. sway repeats a held key faster than a step takes, so
+# what has piled up meanwhile is handled as one batch, or the focus would keep
+# moving after the key is released.
+
+EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
+          "unspecified")        # the only change an `output` event reports
+
+
+def lock_path():
+    return os.path.join(runtime_dir(), "server.lock")
+
+
+def daemon_running():
+    with open(lock_path(), "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def run(cmd, direction=None):
+    if cmd == "focus":
+        step(direction)
+        return
+    if cmd == "move":
+        shift(direction)
+        return
+    ws = focused_workspace()
+    if ws is None:
+        return
+    if cmd == "toggle":
+        cmd = "off" if ws in read_state() else "on"
+    (enable if cmd == "on" else disable)(ws)
+
+
+def left_by_an_earlier_sway():
+    """sway names its socket after its pid, so the name can come back one day, and the
+    window ids in the old state would then belong to other windows."""
+    try:
+        return os.path.getmtime(state_path()) < os.path.getmtime(os.environ["SWAYSOCK"])
+    except (KeyError, OSError):
+        return False
+
+
+def recover():
+    """Put back what a daemon that died in monocle left floated and shadowed.
+
+    With no output sway refuses to tile anything, so the state stays and sync()
+    carries on from it when an output returns.
+    """
+    if left_by_an_earlier_sway():
+        write_state({})
+    if windows() is None:
+        return
+    left = read_state()
+    here = focused_workspace()
+    for ws_name in left:
+        disable(ws_name)
+    if left and here:
+        swaymsg("workspace", "--no-auto-back-and-forth", here, parse=False)
+
 
 def serve():
-    d = runtime_dir()
-
-    # ⚠ Single-instance guard by PIDFILE, not pgrep — `pgrep -f sway-monocle`
+    # ⚠ Single-instance guard by a lock, not pgrep — `pgrep -f sway-monocle`
     # matches the `sh -c` sway uses to launch this, so the server would decide
-    # it was already running and never start. Same trap recorded in
-    # sway-workspaces and sway-calendar.
-    pidfile = os.path.join(d, "server.pid")
+    # it was already running and never start. The kernel drops the lock with the
+    # process; the pid in the file is only there for a human to read.
+    lock = open(lock_path(), "a")
     try:
-        with open(pidfile) as f:
-            os.kill(int(f.read().strip()), 0)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
         return 0
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        pass
-    with open(pidfile, "w") as f:
-        f.write(str(os.getpid()))
+    lock.truncate(0)
+    lock.write(str(os.getpid()))
+    lock.flush()
 
-    # ⚠ Start from a clean slate. A stale entry from a previous session would
-    # name con_ids that no longer exist, and the first focus key would then
-    # float a window that is already tiled and strand it.
-    write_state({})
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        recover()
+        listen()
+    finally:
+        lock.close()
+        if read_state():
+            # Nobody is left to hear a `nop`, so the keys start the client now.
+            install_bindings()
+    # The loop in config/sway/config starts another daemon on anything but 0.
+    return 0 if swaymsg("-t", "get_version") is None else 1
 
-    def bye(*_):
-        try:
-            os.unlink(pidfile)
-        except OSError:
-            pass
-        sys.exit(0)
 
-    signal.signal(signal.SIGTERM, bye)
-    signal.signal(signal.SIGINT, bye)
+def batches(stream):
+    """Lists of events, each with every one that has arrived since the last list."""
+    rest = b""
+    while chunk := os.read(stream.fileno(), 65536):
+        *lines, rest = (rest + chunk).split(b"\n")
+        yield [json.loads(line) for line in lines if line.strip()]
 
-    # ⚠ `output` IS IN HERE FOR GEOMETRY, NOT FOR WINDOWS. Plugging or
-    # unplugging the dock, or a mode change, moves the tiling area under a
-    # workspace that is already in monocle, and nothing else would notice — see
-    # reconcile(). sway emits this event with change "unspecified", which no
-    # window or workspace event uses, so it is safe to dispatch on that alone.
+
+def command_in(evt):
+    text = evt.get("payload") or evt.get("binding", {}).get("command", "")
+    app, *words = text.removeprefix("nop ").split() or [""]
+    return words if app == APP_ID else []
+
+
+def listen():
     sub = subprocess.Popen(
-        ["swaymsg", "-t", "subscribe", "-m", '["window", "workspace", "output"]'],
-        stdout=subprocess.PIPE, text=True)
+        ["swaymsg", "-t", "subscribe", "-m",
+         '["window", "workspace", "output", "binding", "tick"]'],
+        stdout=subprocess.PIPE)
 
-    for line in sub.stdout:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            evt = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for events in batches(sub.stdout):
+        catch_up({evt.get("change") for evt in events}.intersection(EVENTS))
+        for words, repeats in itertools.groupby(filter(None, map(command_in, events))):
+            times = len(list(repeats))
+            if words[0] == "focus":
+                step(words[1], times)
+            else:
+                for _ in range(times):
+                    run(*words)
 
-        change = evt.get("change")
 
-        # ⚠ AN OUTPUT EVENT IS HANDLED FOR EVERY WORKSPACE IN STATE, NOT THE
-        # FOCUSED ONE. A dock plug moves the tiling area on every output at
-        # once, and a workspace you are not looking at would otherwise keep its
-        # stale geometry until you switched to it and cycled — which is exactly
-        # the bug that reads as the bar pushing windows down.
-        if change == "unspecified":
-            for ws_name, entry in read_state().items():
-                reconcile(ws_name, entry)
-            continue
-
-        if change not in ("new", "close", "move", "focus"):
-            continue
-
-        state = read_state()
-        if not state:
-            continue
-        ws = focused_workspace()
-        entry = state.get(ws)
-        if not entry:
-            continue
-
-        # The no-event case: a layer surface's exclusive zone can change with
-        # nothing to subscribe to, so the stale area is caught here, on whatever
-        # the user does next. reconcile() is a no-op once the rects agree, and
-        # it will not re-attempt a target it has already failed, so this cannot
-        # turn a resize the client refuses into a loop.
-        reconcile(ws, entry)
-
-        order = live_order(ws, entry.get("order", []))
-
-        # ⚠ AUTO DROP-OUT: A STACK OF ONE IS NOT A MONOCLE.
-        # Whatever took the count down, a single window has nothing to cycle
-        # and nothing to hide, so the mode is invisible while still costing the
-        # shadow bindings, an empty tiling tree, and a window left floating for
-        # no reason. disable() un-floats the survivor, so the workspace comes
-        # back to ordinary tiling by itself and $mod+m means what it says
-        # again. enable() refuses to enter this state in the first place, which
-        # is what keeps the two rules consistent.
-        #
-        # ⚠ CHECKED ON EVERY EVENT, NOT ONLY ON `close`. A window moved to
-        # another workspace emits `move`, not `close`; a workspace that shrank
-        # while it was not focused is first seen on the `focus` event that
-        # brings it back. Both lose windows with no close anywhere in sight,
-        # and a `close`-only rule would leave monocle stuck on in both.
-        #
-        # ⚠ SAFE AGAINST A FAILED QUERY ONLY BECAUSE live_order() RETURNS THE
-        # RECORDED ORDER WHEN SWAY DOES NOT ANSWER. Were it to flatten that to
-        # [] — as it did, and as all_windows_on() still does — a swaymsg
-        # timeout would tear down a perfectly healthy monocle.
-        if len(order) < 2:
-            disable(ws)
-            continue
-
-        if change == "new":
-            # A new window joins the stack and takes the monocle, the way a new
-            # client does in dwm. It arrives tiled, so it must be floated onto
-            # the area like the rest — otherwise it is the only tiled window on
-            # the workspace and lands *behind* the stack at a random size.
-            cid = (evt.get("container") or {}).get("id")
-            if not cid:
-                continue
-            float_over(ws, cid)
-            if cid not in order:
-                order.append(cid)
-            entry["order"] = order
-            entry["shown"] = cid
-            state[ws] = entry
-            write_state(state)
-            show(ws, cid)
-            continue
-
-        if change == "close":
-            # An empty or single-window stack never reaches here — the auto
-            # drop-out above has already left monocle and restored the
-            # survivor. What is left is the case that keeps the mode running:
-            # the window on show closed while others remain, so the monocle
-            # passes to the first of them.
-            if entry.get("shown") in order:
-                continue
-            entry["order"] = order
-            entry["shown"] = order[0]
-            state[ws] = entry
-            write_state(state)
-            show(ws, order[0])
-
-    return 0
+def catch_up(changes):
+    if "unspecified" in changes:
+        _asked.clear()
+    state = read_state()
+    if not state or not changes:
+        return
+    if "reload" in changes:
+        install_bindings()
+    # A `for_window` rule can match a title set after the window opened, and
+    # making it sticky then reports nothing else. Titles change often, so
+    # look for a sticky window before doing the rest.
+    if changes == {"title"} and not any(n.get("sticky") for _, n, _ in windows() or []):
+        return
+    for ws_name, entry in state.items():
+        sync(ws_name, entry)
 
 
 def main():
@@ -813,28 +916,25 @@ def main():
     if cmd == "--server":
         return serve()
 
+    if cmd == "status":
+        print("on" if focused_workspace() in read_state() else "off")
+        return 0
+
     if cmd in ("focus", "move"):
         if len(args) < 2 or args[1] not in BACKWARD + FORWARD:
             print(f"{APP_ID}: {cmd} needs a direction", file=sys.stderr)
             return 2
-        (step if cmd == "focus" else shift)(args[1])
-        return 0
-
-    ws = focused_workspace()
-    if ws is None:
-        return 1
-
-    if cmd == "status":
-        print("on" if ws in read_state() else "off")
-    elif cmd == "on":
-        enable(ws)
-    elif cmd == "off":
-        disable(ws)
-    elif cmd == "toggle":
-        (disable if ws in read_state() else enable)(ws)
+        words = [cmd, args[1]]
+    elif cmd in ("toggle", "on", "off"):
+        words = [cmd]
     else:
         print(f"{APP_ID}: unknown command {cmd!r}", file=sys.stderr)
         return 2
+
+    if daemon_running():
+        swaymsg("-t", "send_tick", " ".join([APP_ID, *words]), parse=False)
+    else:
+        run(*words)
     return 0
 
 
