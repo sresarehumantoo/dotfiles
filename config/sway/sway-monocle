@@ -502,6 +502,9 @@ def enable(ws_name):
     rect = workspace_rect(ws_name)
     order = [n["id"] for n in wins]
     shown = next((n["id"] for n in wins if n.get("focused")), order[0])
+    # First, so the next daemon knows what to tile if this one is killed below.
+    state[ws_name] = {"order": order, "shown": shown}
+    write_state(state)
     # ⚠ FLOAT THE ONE BEING SHOWN *LAST*, AND THE ORDER IS THE WHOLE BUG.
     # `floating enable` raises the window it acts on, so floating the row in
     # tree order leaves the LAST window on top — and it is raised after `show()`
@@ -515,8 +518,6 @@ def enable(ws_name):
         if cid != shown:
             float_over(ws_name, cid, rect)
     float_over(ws_name, shown, rect)
-    state[ws_name] = {"order": order, "shown": shown}
-    write_state(state)
     install_bindings()
     show(ws_name, shown, rect)
 
@@ -524,13 +525,14 @@ def enable(ws_name):
 def disable(ws_name):
     state = read_state()
     entry = state.pop(ws_name, None)
-    write_state(state)
     if entry:
         restore(live_order(ws_name, entry.get("order", [])))
     # ⚠ Only give the keys back once NO workspace is in monocle. Turning it off
     # on one workspace must not un-shadow the keys for another still in it.
     if not state:
         remove_bindings()
+    # Last, so the next daemon finishes the job if this one is killed above.
+    write_state(state)
 
 
 # ⚠ ONE ATTEMPT PER DISTINCT TARGET, AND THIS BOUND IS NOT OPTIONAL.

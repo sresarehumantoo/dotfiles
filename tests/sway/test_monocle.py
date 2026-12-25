@@ -559,6 +559,46 @@ def test_step_continues_from_a_window_focused_in_the_same_batch(monocle, sway, s
     assert sway.focus == 2
 
 
+@pytest.mark.parametrize("commands", range(16))
+@pytest.mark.parametrize("command", ["on", "off"])
+def test_daemon_stopped_half_way_leaves_keys_and_state_that_work(
+        monocle, sway, serve, command, commands):
+    sway.open(1)
+    sway.open(2)
+    try:
+        serve(lambda: command == "off" and monocle.enable("1"),
+              lambda: setattr(sway, "commands_until_killed", commands),
+              {"payload": f"sway-monocle {command}"},
+              lambda: setattr(sway, "commands_until_killed", None))
+    except SystemExit:
+        pass
+    sway.commands_until_killed = None
+    assert not any(bind.startswith("nop") for bind in sway.binds.values())
+    if monocle.read_state():
+        monocle.run("off")
+    assert sway.floating() == set()
+    assert sway.binds == CONFIG_BINDS
+
+
+@pytest.mark.parametrize("commands", range(16))
+@pytest.mark.parametrize("command", ["enable", "disable"])
+def test_restart_finishes_what_a_killed_daemon_was_doing(
+        monocle, sway, serve, command, commands):
+    sway.open(1)
+    sway.open(2)
+    if command == "disable":
+        monocle.enable("1")
+    sway.commands_until_killed = commands
+    try:
+        getattr(monocle, command)("1")
+    except SystemExit:
+        pass
+    sway.commands_until_killed = None
+    serve()
+    assert (monocle.read_state(), sway.floating()) == ({}, set())
+    assert sway.binds == CONFIG_BINDS
+
+
 def test_client_does_the_work_itself_without_a_daemon(monocle, sway, monkeypatch):
     sway.open(1)
     sway.open(2)
