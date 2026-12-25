@@ -1,9 +1,13 @@
 package modules
 
 import (
+	"bytes"
+	"debug/elf"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -303,5 +307,205 @@ func TestEnsureEmptyFiles(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(kept); string(b) != "[main]\nwidth=80\n" {
 		t.Errorf("existing user file rewritten: %q", b)
+	}
+}
+
+// Install links the current scripts and then removes the legacy ones, so a name
+// in both lists is linked and deleted in the same run.
+func TestSwayLegacyScriptsAreNotLinked(t *testing.T) {
+	linked := map[string]bool{}
+	for _, link := range (SwayModule{}).Links() {
+		linked[link.Dst] = true
+	}
+	for _, name := range swayLegacyScripts {
+		if linked[core.HomeTarget(".local", "bin", name)] {
+			t.Errorf("%s is in swayLegacyScripts but Links() still installs it", name)
+		}
+	}
+}
+
+// swayScratchHome points every path the module writes at a temporary home, and
+// its link sources at this checkout. It returns the home.
+func swayScratchHome(t *testing.T) string {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Skip("cannot locate source file")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	t.Setenv("DOTFILES", filepath.Join(filepath.Dir(thisFile), "..", ".."))
+	core.ResetDotfilesDir()
+	t.Cleanup(core.ResetDotfilesDir)
+	return home
+}
+
+func TestRemoveLegacyScriptsKeepsCurrentLinks(t *testing.T) {
+	home := swayScratchHome(t)
+	m := SwayModule{}
+	if err := m.Links().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	retired := filepath.Join(home, ".local", "bin", "sway-quickpanel")
+	// On macOS the module links nothing, so nothing has made the directory.
+	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(core.ConfigPath("sway", "sway-quickpanel"), retired); err != nil {
+		t.Fatal(err)
+	}
+
+	m.removeLegacyScripts()
+
+	for _, link := range m.Links() {
+		if state := link.Check(); state != "ok" {
+			t.Errorf("%s is %s after removeLegacyScripts", link.Dst, state)
+		}
+	}
+	if _, err := os.Lstat(retired); !os.IsNotExist(err) {
+		t.Errorf("retired link %s was not removed", retired)
+	}
+}
+
+func TestSwayUninstall(t *testing.T) {
+	home := swayScratchHome(t)
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	// Records a call only once the unit link is gone: a reload before that
+	// leaves the unit loaded.
+	fake := "#!/bin/sh\n[ -L \"$XDG_CONFIG_HOME/systemd/user/waybar.service\" ] || echo \"$*\" >> '" + calls + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	m := SwayModule{}
+	if err := m.Links().Apply(); err != nil {
+		t.Fatal(err)
+	}
+	ensureEmptyFiles(swayUserFiles())
+	empty := filepath.Join(home, ".config", "fuzzel", "fuzzel.user.ini")
+	edited := filepath.Join(home, ".config", "swayosd", "style.user.css")
+	if err := os.WriteFile(edited, []byte("window { margin: 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	core.DryRun = true
+	err := m.Uninstall(t.Context())
+	core.DryRun = false
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(empty); err != nil {
+		t.Errorf("dry run removed %s", empty)
+	}
+	if b, err := os.ReadFile(calls); err == nil {
+		t.Errorf("dry run called systemctl: %q", b)
+	}
+
+	if err := m.Uninstall(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(empty); !os.IsNotExist(err) {
+		t.Errorf("empty %s left behind", empty)
+	}
+	if b, _ := os.ReadFile(edited); string(b) != "window { margin: 0; }\n" {
+		t.Errorf("edited %s was changed: %q", edited, b)
+	}
+	if b, _ := os.ReadFile(calls); string(b) != "--user daemon-reload\n" {
+		t.Errorf("systemctl calls after the unit was removed = %q, want one daemon-reload", b)
+	}
+}
+
+// writeELF writes a minimal ELF file with the given .rodata and .strtab. An
+// empty strtab leaves the section out, as strip does.
+func writeELF(t *testing.T, path, rodata, strtab string) {
+	t.Helper()
+	const names = "\x00.shstrtab\x00.rodata\x00.strtab\x00"
+	data := names + rodata + strtab
+	section := func(name string, typ elf.SectionType, off, size int) elf.Section64 {
+		return elf.Section64{Name: uint32(strings.Index(names, name)), Type: uint32(typ), Off: uint64(64 + off), Size: uint64(size)}
+	}
+	sections := []elf.Section64{
+		{},
+		section(".shstrtab", elf.SHT_STRTAB, 0, len(names)),
+		section(".rodata", elf.SHT_PROGBITS, len(names), len(rodata)),
+	}
+	if strtab != "" {
+		sections = append(sections, section(".strtab", elf.SHT_STRTAB, len(names)+len(rodata), len(strtab)))
+	}
+	header := elf.Header64{
+		Ident:     [elf.EI_NIDENT]byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)},
+		Type:      uint16(elf.ET_EXEC),
+		Machine:   uint16(elf.EM_X86_64),
+		Version:   uint32(elf.EV_CURRENT),
+		Shoff:     uint64(64 + len(data)),
+		Ehsize:    64,
+		Shentsize: 64,
+		Shnum:     uint16(len(sections)),
+		Shstrndx:  1,
+	}
+	var buf bytes.Buffer
+	for _, part := range []any{header, []byte(data), sections} {
+		if err := binary.Write(&buf, binary.LittleEndian, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLostPatches(t *testing.T) {
+	dir := t.TempDir()
+	check := func(what string, want ...string) {
+		t.Helper()
+		if got := lostPatches(dir); !slices.Equal(got, want) {
+			t.Errorf("%s: lostPatches = %q, want %q", what, got, want)
+		}
+	}
+	swaync := filepath.Join(dir, "swaync")
+	waybar := filepath.Join(dir, "waybar")
+	const cover = "layer-shell-cover-other-outputs"
+	const forkExec = "_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"
+
+	check("no local builds")
+
+	writeELF(t, swaync, "system-stats "+cover, "sway_notification_center_control_center_cc_fade_value_cb")
+	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec+"S9_")
+	writeELF(t, filepath.Join(dir, "swayosd-server"), "x", "13SwayosdWindow4fade")
+	check("every patch applied")
+
+	// swaync 0.11 has a fade_animation_value_cb of its own.
+	writeELF(t, swaync, cover, "sway_notification_center_control_center_fade_animation_value_cb")
+	check("two swaync patches lost", "swaync-cc-fade.patch", "swaync-system-stats.patch")
+
+	writeELF(t, swaync, "system-stats "+cover, "")
+	check("stripped with every patch")
+
+	writeELF(t, swaync, cover, "")
+	check("stripped without system-stats", "swaync-system-stats.patch")
+
+	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec)
+	check("stock waybar", "swaync-system-stats.patch", "waybar-onclick-output.patch")
+
+	if err := os.WriteFile(waybar, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check("a wrapper script", "swaync-system-stats.patch")
+}
+
+// The marker table names files in config/sway; one renamed there would send the
+// user looking for a patch that is not in the repo.
+func TestLocalPatchesExist(t *testing.T) {
+	swayScratchHome(t)
+	for _, patches := range localBuilds {
+		for _, p := range patches {
+			if _, err := os.Stat(core.ConfigPath("sway", p.file)); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 }

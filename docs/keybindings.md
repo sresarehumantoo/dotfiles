@@ -68,6 +68,52 @@ Ghostty's Linux defaults, on top of the macOS ones (`config/ghostty/macos.conf`)
 
 ---
 
+## Sway
+
+`$mod` is Super. Alt belongs to tmux, so the launcher is the only Alt key here. See [Sway Desktop](sway.md) for the reasoning behind these.
+
+### Windows
+
+| Key | Action |
+|-----|--------|
+| `$mod+Return` / `$mod+d` or `Alt+Space` / `$mod+e` | Terminal / launcher / file manager |
+| `$mod+q` or `$mod+Shift+q` | Close the focused window |
+| `$mod+h/j/k/l` or `$mod+arrows` | Move focus |
+| `$mod+Shift+h/j/k/l` or `$mod+Shift+arrows` | Move the window |
+| `$mod+r` | Resize mode: `h/j/k/l` or arrows, `Enter` or `Esc` to leave |
+| `$mod+b` / `$mod+v` | Next window splits horizontally / vertically |
+| `$mod+s` / `$mod+w` / `$mod+t` | Stacking / tabbed / toggle split and tabbed |
+| `$mod+f` / `$mod+m` | Fullscreen / monocle |
+| `$mod+Shift+Space` / `$mod+Space` | Toggle floating / focus between floating and tiled |
+| `$mod+a` | Focus the parent container |
+| `$mod+Shift+-` / `$mod+-` | Send to / show the scratchpad |
+| `$mod+u` | Focus the latest urgent window |
+
+### Workspaces and Screens
+
+| Key | Action |
+|-----|--------|
+| `$mod+1` to `$mod+9` | Go to workspace |
+| `$mod+Shift+1` to `$mod+Shift+9` | Send the window to workspace |
+| `$mod+Tab` | Back to the previous workspace |
+| Three-finger swipe left / right | Next / previous workspace on this screen |
+| `$mod+Ctrl+h/l` or `$mod+Ctrl+Left/Right` | Focus the screen left / right |
+| `$mod+Ctrl+Shift+h/l` or `$mod+Ctrl+Shift+Left/Right` | Send the window to the screen left / right |
+| `$mod+Ctrl+,` / `$mod+Ctrl+.` | Send the workspace to the screen left / right |
+
+### Session
+
+| Key | Action |
+|-----|--------|
+| `$mod+n` / `$mod+Shift+n` | Notification panel / hide the newest popup |
+| `$mod+i` | Control center (wifi, Bluetooth, sound, brightness) |
+| `Print` / `Shift+Print` | Copy a region / the whole desktop |
+| `$mod+Print` | Annotate a region in swappy, if installed |
+| `$mod+Escape` | Passthrough mode: the keys in these tables go to the window until pressed again. Media and brightness keys stop working in sway too; closing the lid still locks |
+| `$mod+Shift+x` / `$mod+Shift+c` / `$mod+Shift+e` | Lock / reload the config / exit |
+
+---
+
 ## Tmux
 
 Prefix: **Alt+a**

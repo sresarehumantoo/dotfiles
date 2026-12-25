@@ -55,6 +55,9 @@ fx smart_corner_radius disable
 fx shadows enable
 fx shadow_blur_radius 20
 fx shadow_color '#00000066'
+# A lone window has no border, so its shadow is what tells the focused screen
+# apart from the others.
+fx shadow_inactive_color '#00000033'
 
 # ⚠ NOT `default_dim_inactive`. Tried and rejected: this desktop hides the
 # focused border entirely (`hide_edge_borders --i3 smart`), so dimming would
@@ -112,8 +115,8 @@ fx blur_xray disable
 # ── Animations (new in SwayFX 0.6) ─────────────────────────────────────────
 # ⚠ ONE KNOB. There is no easing curve and no per-effect control — this single
 # duration drives open/close, move/resize AND workspace switching. Do not go
-# looking for a bezier. 250 is upstream's recommendation.
-fx animation_duration_ms 250
+# looking for a bezier. 180 matches the panels' fades; upstream recommends 250.
+fx animation_duration_ms 180
 
 # ── Layer surfaces ─────────────────────────────────────────────────────────
 # Namespaces read LIVE from `swaymsg -t get_outputs` under SwayFX (which gains

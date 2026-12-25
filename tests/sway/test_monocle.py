@@ -36,6 +36,8 @@ class FakeSway:
         self.modes = {"default": dict(CONFIG_BINDS), "passthrough": {}}
         self.commands = []
         self.rule = None
+        self.answers = True
+        self.queries_until_no_output = None
         self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
@@ -99,10 +101,24 @@ class FakeSway:
                                 for c in sorted(self.floating(), key=self._height)
                                 if self.windows[c]["ws"] == name]}
             for name in ("1", "2")]
-        return {"type": "root", "nodes": workspaces, "floating_nodes": []}
+        outputs = [{"type": "output", "name": "__i3", "nodes": [], "floating_nodes": []}]
+        if self.queries_until_no_output != 0:
+            outputs.append({"type": "output", "name": "HEADLESS-1", "nodes": workspaces,
+                            "floating_nodes": []})
+        return {"type": "root", "nodes": outputs, "floating_nodes": []}
 
     def __call__(self, *args, parse=True):
+        if not self.answers:
+            return None
+        reply = self._reply(*args)
+        if args[0] == "-t" and self.queries_until_no_output:
+            self.queries_until_no_output -= 1
+        return reply
+
+    def _reply(self, *args):
         if args[:2] == ("-t", "get_workspaces"):
+            if self.queries_until_no_output == 0:
+                return []
             return [{"name": n, "focused": n == self.workspace, "visible": n == self.workspace,
                      "rect": dict(AREA)} for n in ("1", "2")]
         if args[:2] == ("-t", "get_config"):
@@ -400,6 +416,35 @@ def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, swa
     assert sway.windows[2]["ws"] == "1"
 
 
+@pytest.mark.parametrize("queries", range(8))
+def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
+    """sway lists no windows until an output returns. The last output may go between two looks."""
+    sway.open(1)
+    sway.open(2)
+
+    def output_returns():
+        sway.queries_until_no_output = None
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"),
+          lambda: setattr(sway, "queries_until_no_output", queries),
+          *[{"change": "unspecified"}] * 8, output_returns, {"change": "unspecified"})
+    assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
+    assert sway.floating() == {1, 2}
+    assert sway.rect(2) == AREA
+    assert sway.binds != CONFIG_BINDS
+
+
+def test_unanswered_queries_keep_monocle(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: setattr(sway, "answers", False),
+          {"change": "unspecified"}, window("focus", 2), lambda: setattr(sway, "answers", True),
+          window("focus", 2))
+    assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
+    assert sway.binds != CONFIG_BINDS
+
+
 def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):
     for cid in (1, 2, 3):
         sway.open(cid)
@@ -408,8 +453,8 @@ def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):
     assert sway.focus == 3
 
 
-def test_stale_pidfile_does_not_stop_the_daemon(monocle, sway, serve):
-    with open(os.path.join(monocle.runtime_dir(), "server.pid"), "w") as f:
+def test_leftover_lock_file_does_not_stop_the_daemon(monocle, sway, serve):
+    with open(os.path.join(monocle.runtime_dir(), "server.lock"), "w") as f:
         f.write(str(os.getpid()))
     sway.open(1)
     sway.open(2)
@@ -421,7 +466,7 @@ def test_second_daemon_exits_and_leaves_the_state_alone(monocle, sway, serve):
     sway.open(1)
     sway.open(2)
     monocle.enable("1")
-    with open(os.path.join(monocle.runtime_dir(), "server.pid"), "w") as held:
+    with open(os.path.join(monocle.runtime_dir(), "server.lock"), "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         held.write("123")
         held.flush()
@@ -478,3 +523,13 @@ def test_stopping_daemon_leaves_keys_that_start_the_client(monocle, sway, serve)
     serve(lambda: monocle.enable("1"))
     assert sway.binds == {keys: f"exec {monocle.self_path()} {command}"
                           for keys, command in CONFIG_BINDS.items()}
+
+
+def test_daemon_from_before_the_lock_cannot_take_it_away_by_removing_its_pidfile(
+        monocle, sway, serve):
+    pidfile = os.path.join(monocle.runtime_dir(), "server.pid")
+    open(pidfile, "w").close()
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: os.unlink(pidfile), monocle.serve)
+    assert monocle.read_state()["1"]["order"] == [1, 2]
