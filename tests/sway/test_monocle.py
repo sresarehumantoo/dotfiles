@@ -1,5 +1,4 @@
 import fcntl
-import json
 import os
 import re
 from types import SimpleNamespace
@@ -38,6 +37,7 @@ class FakeSway:
         self.rule = None
         self.answers = True
         self.queries_until_no_output = None
+        self.commands_until_killed = None
         self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
@@ -110,6 +110,11 @@ class FakeSway:
     def __call__(self, *args, parse=True):
         if not self.answers:
             return None
+        if self.commands_until_killed is not None and args[0] != "-t":
+            if self.commands_until_killed == 0:
+                self.commands_until_killed = None
+                raise SystemExit(0)
+            self.commands_until_killed -= 1
         reply = self._reply(*args)
         if args[0] == "-t" and self.queries_until_no_output:
             self.queries_until_no_output -= 1
@@ -121,6 +126,8 @@ class FakeSway:
                 return []
             return [{"name": n, "focused": n == self.workspace, "visible": n == self.workspace,
                      "rect": dict(AREA)} for n in ("1", "2")]
+        if args[:2] == ("-t", "get_version"):
+            return {"variant": "sway"}
         if args[:2] == ("-t", "get_config"):
             return {"config": CONFIG}
         if args[:2] == ("-t", "get_tree"):
@@ -184,16 +191,18 @@ def sway(monocle, monkeypatch):
 
 @pytest.fixture
 def serve(monocle, monkeypatch):
-    """Run the daemon over a list of events; a callable changes the fake between two of them."""
+    """Run the daemon over a list of events. A callable changes the fake between two of
+    them, and a list holds events that arrive together."""
     def run(*steps):
-        def stdout():
+        def batches(_):
             for step in steps:
                 if callable(step):
                     step()
                 else:
-                    yield json.dumps(step) + "\n"
+                    yield step if isinstance(step, list) else [step]
+        monkeypatch.setattr(monocle, "batches", batches)
         monkeypatch.setattr(monocle, "subprocess", SimpleNamespace(
-            PIPE=-1, Popen=lambda *a, **k: SimpleNamespace(stdout=stdout())))
+            PIPE=-1, Popen=lambda *a, **k: SimpleNamespace(stdout=None)))
         return monocle.serve()
     return run
 
@@ -518,6 +527,36 @@ def test_client_leaves_the_work_to_a_running_daemon(monocle, sway, serve, monkey
     serve(client, {"first": False, "payload": "sway-monocle toggle"})
     assert sent == ["-t send_tick sway-monocle toggle"]
     assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_batches_hold_everything_that_has_arrived(monocle):
+    read, write = os.pipe()
+    with open(read, "rb") as stream:
+        batches = monocle.batches(stream)
+        os.write(write, b'{"change": "new"}\n{"change": "focus"}\n{"chan')
+        assert next(batches) == [{"change": "new"}, {"change": "focus"}]
+        os.write(write, b'ge": "close"}\n')
+        os.close(write)
+        assert list(batches) == [[{"change": "close"}]]
+
+
+def test_held_key_catches_up_in_one_step(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    focused = []
+    serve(lambda: monocle.enable("1"), sway.commands.clear,
+          [key("nop sway-monocle focus right"), window("focus", 3)] * 5,
+          lambda: focused.extend(c for c in sway.commands if c.endswith("focus")))
+    assert focused == ["[con_id=2] focus"]
+    assert monocle.read_state()["1"]["shown"] == 2
+
+
+def test_step_continues_from_a_window_focused_in_the_same_batch(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1),
+          [window("focus", 1), key("nop sway-monocle focus right")])
+    assert sway.focus == 2
 
 
 def test_client_does_the_work_itself_without_a_daemon(monocle, sway, monkeypatch):

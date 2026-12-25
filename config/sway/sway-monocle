@@ -126,6 +126,7 @@ in this process when not.
 """
 
 import fcntl
+import itertools
 import json
 import os
 import re
@@ -702,7 +703,7 @@ def sync(ws_name, entry):
         reconcile(ws_name, current)
 
 
-def step(direction):
+def step(direction, times=1):
     """Raise the next stacked window, or fall through to sway when monocle is off.
 
     The fall-through matters: the shadow bindings are removed on the last
@@ -713,7 +714,8 @@ def step(direction):
     ws = focused_workspace()
     entry = state.get(ws)
     if not entry:
-        swaymsg("focus", direction, parse=False)
+        for _ in range(times):
+            swaymsg("focus", direction, parse=False)
         return
     order = live_order(ws, entry.get("order", []))
     if not order:
@@ -721,7 +723,7 @@ def step(direction):
     entry["order"] = order
     current = entry.get("shown")
     i = order.index(current) if current in order else 0
-    j = (i - 1 if direction in BACKWARD else i + 1) % len(order)
+    j = (i - times if direction in BACKWARD else i + times) % len(order)
     entry["shown"] = order[j]
     state[ws] = entry
     write_state(state)
@@ -760,7 +762,9 @@ def shift(direction):
 # come from the shadow keys, an output change, and a config reload, which puts
 # the config's own focus keys back. It also runs the commands: the shadow keys
 # reach it as `binding` events and the client's as `tick` events, so a single
-# process changes the state, one event at a time.
+# process changes the state. sway repeats a held key faster than a step takes, so
+# what has piled up meanwhile is handled as one batch, or the focus would keep
+# moving after the key is released.
 
 EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
           "unspecified")        # the only change an `output` event reports
@@ -837,42 +841,50 @@ def serve():
     return 0
 
 
+def batches(stream):
+    """Lists of events, each with every one that has arrived since the last list."""
+    rest = b""
+    while chunk := os.read(stream.fileno(), 65536):
+        *lines, rest = (rest + chunk).split(b"\n")
+        yield [json.loads(line) for line in lines if line.strip()]
+
+
+def command_in(evt):
+    text = evt.get("payload") or evt.get("binding", {}).get("command", "")
+    app, *words = text.removeprefix("nop ").split() or [""]
+    return words if app == APP_ID else []
+
+
 def listen():
     sub = subprocess.Popen(
         ["swaymsg", "-t", "subscribe", "-m",
          '["window", "workspace", "output", "binding", "tick"]'],
-        stdout=subprocess.PIPE, text=True)
+        stdout=subprocess.PIPE)
 
-    for line in sub.stdout:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            evt = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for events in batches(sub.stdout):
+        catch_up({evt.get("change") for evt in events}.intersection(EVENTS))
+        for words, repeats in itertools.groupby(filter(None, map(command_in, events))):
+            times = len(list(repeats))
+            if words[0] == "focus":
+                step(words[1], times)
+            else:
+                for _ in range(times):
+                    run(*words)
 
-        command = evt.get("payload") or evt.get("binding", {}).get("command", "")
-        words = command.removeprefix("nop ").split()
-        if words[:1] == [APP_ID]:
-            run(*words[1:])
-            continue
 
-        change = evt.get("change")
-        if change not in EVENTS:
-            continue
-
-        state = read_state()
-        if state and change == "reload":
-            install_bindings()
-        # A `for_window` rule can match a title set after the window opened, and
-        # making it sticky then reports nothing else. Titles change often, so
-        # look for a sticky window before doing the rest.
-        if state and change == "title" and not any(
-                n.get("sticky") for _, n, _ in windows() or []):
-            continue
-        for ws_name, entry in state.items():
-            sync(ws_name, entry)
+def catch_up(changes):
+    state = read_state()
+    if not state or not changes:
+        return
+    if "reload" in changes:
+        install_bindings()
+    # A `for_window` rule can match a title set after the window opened, and
+    # making it sticky then reports nothing else. Titles change often, so
+    # look for a sticky window before doing the rest.
+    if changes == {"title"} and not any(n.get("sticky") for _, n, _ in windows() or []):
+        return
+    for ws_name, entry in state.items():
+        sync(ws_name, entry)
 
 
 def main():
