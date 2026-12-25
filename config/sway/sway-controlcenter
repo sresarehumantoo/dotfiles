@@ -2,8 +2,8 @@
 """sway-controlcenter -- wifi, bluetooth, sound and brightness for sway.
 
 Linked to ~/.local/bin/sway-controlcenter by modules/sway.go. Opened by
-MIDDLE-CLICKING the network or volume readout in waybar, from the control
-center's wifi button, or with $mod+i.
+LEFT-CLICKING the network, volume or Bluetooth readout in waybar, from swaync's
+wifi or Bluetooth button, or with $mod+i.
 
 WHAT THIS IS -- the Quick Settings half of the desktop. Windows 11 and macOS
 both settle on TWO surfaces rather than one: a control surface carrying the
@@ -15,13 +15,12 @@ became the plan. That is why the NetworkManager machinery below is so much
 larger than the audio machinery: wifi is a list of things you act on, sound and
 brightness are two numbers and a short list of outputs.
 
-WHY MIDDLE-CLICK AND NOT LEFT -- every status readout in this bar left-clicks to
-the swaync control center, and that is a rule rather than a set of separate
-choices: the bar shows almost no numbers, so it only works if they live one
-PREDICTABLE click away.
+WHY LEFT-CLICK: a readout in this bar left-clicks to the surface that can
+operate it, and swaync moved to the middle button on the ones this panel does.
 
-    network     left -> swaync   middle -> here   right -> nm-connection-editor
-    pulseaudio  left -> swaync   middle -> here   right -> pavucontrol
+    network     left -> here   middle -> swaync   right -> nm-connection-editor
+    pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
+    bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
 WHY IT EXISTS -- three separate gaps, each of which used to mean leaving the
 desktop's own surfaces:
@@ -65,6 +64,7 @@ Keys:
     Enter           in the password field, connect
     Tab / arrows    move between rows (ordinary GTK focus)
 """
+import fcntl
 import os
 import signal
 import sys
@@ -109,32 +109,40 @@ PIDFILE = os.path.join(
     "sway-controlcenter.pid")
 
 
-def server_pid():
-    """PID of the live server, or None. A stale pidfile reads as None."""
+_lock = None   # held for as long as this process is the server
+
+
+def claim_server():
+    """Take the server lock. False if another process already holds it.
+
+    The lock decides who the server is. The pid in the file only says whom to
+    signal, so a stale file is harmless and nothing ever removes it.
+    """
+    global _lock
+    try:
+        _lock = open(PIDFILE, "ab", buffering=0)
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # SIGUSR1 kills by default, and a click can land before main() has
+        # installed the handler.
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+        _lock.truncate(0)
+        _lock.write(str(os.getpid()).encode())
+    except BlockingIOError:
+        return False
+    except OSError:
+        # No toggle, but the panel still works. Holding the lock without a pid
+        # would leave clicks with nobody to signal, so let it go.
+        _lock = None
+    return True
+
+
+def signal_server():
+    """Toggle the panel in the process that holds the lock."""
     try:
         with open(PIDFILE) as f:
-            pid = int(f.read().strip())
+            os.kill(int(f.read()), signal.SIGUSR1)
     except (OSError, ValueError):
-        return None
-    if pid == os.getpid():
-        return None
-    try:
-        os.kill(pid, 0)  # probe only
-    except OSError:
-        return None      # stale: a crash, or a reboot that left the file behind
-    return pid
-
-
-def signal_server(sig):
-    """Send `sig` to the resident server. True if it was delivered."""
-    pid = server_pid()
-    if pid is None:
-        return False
-    try:
-        os.kill(pid, sig)
-        return True
-    except OSError:
-        return False
+        pass  # it is still starting and has not written its pid
 
 
 def client_fast_path(argv):
@@ -142,14 +150,14 @@ def client_fast_path(argv):
     if any(a in ("-h", "--help") for a in argv):
         print(__doc__.strip())
         return 0
-    if "--server" in argv:
-        # Decline to become a second server. This is also why the autostart
-        # needs no pgrep guard -- and it could not use one anyway, since
-        # `pgrep -f sway-controlcenter` matches the shell that launched it.
-        return 0 if server_pid() is not None else None
-    if signal_server(signal.SIGUSR1):
-        return 0  # the click path -- see the measurements above
-    return None   # no server running -- fall through and become one
+    if claim_server():
+        return None  # no server running: fall through and become one
+    # Declining to become a second server is also why the autostart needs no
+    # pgrep guard, and it could not use one anyway, since
+    # `pgrep -f sway-controlcenter` matches the shell that launched it.
+    if "--server" not in argv:
+        signal_server()  # the click path, see the measurements above
+    return 0
 
 
 if __name__ == "__main__":
@@ -191,8 +199,8 @@ I_IP4 = "org.freedesktop.NetworkManager.IP4Config"
 I_PROPS = "org.freedesktop.DBus.Properties"
 I_OBJMGR = "org.freedesktop.DBus.ObjectManager"
 
-# NMDeviceType. All five below were confirmed against this box's live device
-# list rather than taken from the header.
+# NMDeviceType, confirmed against this box's live device list rather than taken
+# from the header.
 #
 # WARNING: DEVICETYPE IS THE ONLY SAFE FILTER, AND BOTH OBVIOUS ALTERNATIVES ARE
 # WRONG HERE. This machine runs docker, so NetworkManager manages nine bridges
@@ -206,19 +214,12 @@ I_OBJMGR = "org.freedesktop.DBus.ObjectManager"
 # real ethernet port is 1.
 DEV_ETHERNET = 1
 DEV_WIFI = 2
-DEV_BRIDGE = 13
 DEV_TUN = 16
-DEV_VETH = 20
 DEV_WIREGUARD = 29
 
 # NMDeviceState -- only the ones this panel distinguishes.
-DEV_STATE_UNMANAGED = 10
 DEV_STATE_UNAVAILABLE = 20
-DEV_STATE_DISCONNECTED = 30
-DEV_STATE_NEED_AUTH = 60
 DEV_STATE_ACTIVATED = 100
-DEV_STATE_DEACTIVATING = 110
-DEV_STATE_FAILED = 120
 
 # NMActiveConnectionState
 ACT_ACTIVATING = 1
@@ -258,22 +259,7 @@ SEC_ENTERPRISE = SEC_KEY_MGMT_802_1X | SEC_KEY_MGMT_EAP_SUITE_B
 # actually renders with (IosevkaTermNerdFont-Regular) before being used -- the
 # battery ramp in config/waybar/config carries the same warning.
 #
-# The four-step wifi ramp is byte-identical to the one in config/waybar/config,
-# and deliberately so: the bar's glyph and this panel's row for the same network
-# must never disagree about how strong the signal is. Percentage buckets are
-# therefore also the same -- 4 icons over 0-100, i.e. [0-24] [25-49] [50-74]
-# [75-100].
-#
-# ⚠ THE ROWS NO LONGER USE THIS RAMP -- SignalIcon draws theirs. It is kept
-# because the BUCKET BOUNDARIES must stay shared with the bar (see
-# signal_level), and because a glyph is still the right tool for anything that
-# cannot draw. The measurements that moved the rows off it are in SignalIcon's
-# docstring; the short version is that these four glyphs are one cone whose fill
-# height changes, which cannot be counted at 15px, and the bar does not need to
-# count -- it shows one network.
-ICON_WIFI = ["\U000f091f", "\U000f0922", "\U000f0925", "\U000f0928"]
-ICON_WIFI_OFF = "\U000f092e"     # md-wifi_off
-ICON_WIFI_NONE = "\U000f092b"    # md-wifi_strength_alert_outline
+# Wifi strength has no glyph here: SignalIcon draws it.
 ICON_LOCK = "\U000f033e"         # md-lock
 ICON_ETHERNET = "\U000f0200"     # md-ethernet
 ICON_VPN = "\U000f099d"          # md-shield_lock
@@ -342,11 +328,10 @@ FOCUS_ARM_MS = 500
 # entire reason the server exists.
 #
 # So a destroy in server mode is not a reason to exit, it is a reason to come
-# back. `execv` KEEPS THE PID, and that is what makes the return trip safe: the
-# pidfile still names us, `server_pid()` returns None for our own pid, and the
-# fresh image therefore declines the `--server` fast path and becomes the
-# server again. It comes up HIDDEN, which is right -- the surface it had been
-# showing was on an output that no longer exists.
+# back. `execv` closes the server lock and the fresh image takes it again. If a
+# click got there first, that process is the server now and this one exits. It
+# comes up HIDDEN, which is right -- the surface it had been showing was on an
+# output that no longer exists.
 #
 # ⚠ THIS CANNOT LOOP. `--server` maps no surface at all until the first
 # SIGUSR1, so immediately after a respawn there is nothing for the compositor
@@ -365,6 +350,9 @@ def _on_window_destroy(_w):
     if _QUITTING or _RESPAWN_ANCHOR is None:
         Gtk.main_quit()
         return
+    # exec resets a handled signal to its default but keeps an ignored one, so a
+    # click during the respawn cannot kill it.
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     try:
         os.execv(sys.executable,
                  [sys.executable, _SELF, "--server", "--anchor", _RESPAWN_ANCHOR])
@@ -673,13 +661,13 @@ def ap_security(ap):
     if both & SEC_ENTERPRISE:
         return ("enterprise", "WPA2-Enterprise" if not (rsn & SEC_KEY_MGMT_EAP_SUITE_B)
                 else "WPA3-Enterprise")
-    if rsn & SEC_KEY_MGMT_SAE:
-        # A transitional AP advertises SAE and PSK together. Prefer SAE: NM
-        # negotiates down by itself, and asking for wpa-psk on a WPA3-only AP
-        # fails outright.
-        return ("sae", "WPA3")
     if both & SEC_KEY_MGMT_PSK:
+        # A transitional AP advertises SAE as well, and wpa-psk covers both.
+        if rsn & SEC_KEY_MGMT_SAE:
+            return ("psk", "WPA2/WPA3")
         return ("psk", "WPA2" if rsn else "WPA")
+    if rsn & SEC_KEY_MGMT_SAE:
+        return ("sae", "WPA3")
     if both & (SEC_KEY_MGMT_OWE | SEC_KEY_MGMT_OWE_TM):
         return ("owe", "Open (encrypted)")
     if flags & AP_FLAGS_PRIVACY:
@@ -698,12 +686,6 @@ def signal_level(strength):
     calls three-quarters strong has to be three-quarters strong here too.
     """
     return min(3, max(0, int(strength)) * 4 // 100)
-
-
-def wifi_icon(strength):
-    """The bar's font ramp. Kept for the buckets and for any caller that needs
-    a glyph rather than a widget -- the rows draw theirs (see SignalIcon)."""
-    return ICON_WIFI[signal_level(strength)]
 
 
 def band_label(freq_mhz):
@@ -1260,7 +1242,7 @@ class Bluetooth:
 #  Sound and brightness
 # =============================================================================
 class AsyncCommand:
-    """Fire-and-forget command runner with latest-wins coalescing.
+    """Fire-and-forget command runner, latest wins per kind of action.
 
     ⚠ INHERITED FROM sway-quickpanel, WHICH THIS PANEL REPLACED, AND THE REASON
     IS MEASURED. The first version of that script called subprocess.run()
@@ -1270,18 +1252,20 @@ class AsyncCommand:
     lagged the cursor by seconds.
 
     At most one process is in flight. A request arriving while one is running
-    REPLACES any queued request, so a fast drag collapses to "whatever the value
-    was when the last process exited" rather than queueing a backlog of stale
-    writes that the user has already scrubbed past.
+    REPLACES a queued request of the same kind, so a fast drag collapses to
+    "whatever the value was when the last process exited" rather than queueing a
+    backlog of stale writes that the user has already scrubbed past. Requests of
+    different kinds run in the order they were last made.
     """
 
     def __init__(self):
         self.busy = False
-        self.pending = None
+        self.pending = {}   # kind -> argv
 
-    def send(self, argv):
+    def send(self, kind, argv):
         if self.busy:
-            self.pending = argv
+            self.pending.pop(kind, None)
+            self.pending[kind] = argv
             return
         self._spawn(argv)
 
@@ -1302,9 +1286,8 @@ class AsyncCommand:
         except GLib.Error:
             pass
         self.busy = False
-        if self.pending is not None:
-            argv, self.pending = self.pending, None
-            self._spawn(argv)
+        if self.pending:
+            self._spawn(self.pending.pop(next(iter(self.pending))))
 
 
 def read_async(argv, done):
@@ -1327,6 +1310,10 @@ def read_async(argv, done):
         done(None)
         return
     proc.communicate_utf8_async(None, None, _cb)
+
+
+# Bounded, because one wpctl that never exits would block every later command.
+WPCTL = ["timeout", "-s", "KILL", "2", "wpctl"]
 
 
 class Audio:
@@ -1356,7 +1343,6 @@ class Audio:
         self.muted = False
         self.ok = False
         self._cmd = AsyncCommand()
-        self._scrubbing = False
 
     # -- reads ---------------------------------------------------------------
     def refresh_sinks(self, done):
@@ -1416,23 +1402,24 @@ class Audio:
                 self.muted = "[MUTED]" in out
                 self.ok = True
             done()
-        read_async(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], _parse)
+        read_async([*WPCTL, "get-volume", "@DEFAULT_AUDIO_SINK@"], _parse)
 
     # -- writes --------------------------------------------------------------
     def set_volume(self, fraction):
         fraction = max(0.0, min(1.0, fraction))
         self.volume = fraction          # optimistic: the slider must not snap
-        self._cmd.send(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@",
-                        "%d%%" % round(fraction * 100)])
+        self._cmd.send("volume", [*WPCTL, "set-volume", "@DEFAULT_AUDIO_SINK@",
+                                  "%d%%" % round(fraction * 100)])
 
     def toggle_mute(self):
         self.muted = not self.muted     # optimistic
-        self._cmd.send(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        self._cmd.send("mute", [*WPCTL, "set-mute", "@DEFAULT_AUDIO_SINK@",
+                                "1" if self.muted else "0"])
 
     def set_default_sink(self, sink):
         for other in self.sinks:
             other["default"] = other is sink
-        self._cmd.send(["wpctl", "set-default", str(sink["id"])])
+        self._cmd.send("output", [*WPCTL, "set-default", str(sink["id"])])
 
 
 # ⚠ THE BRIGHTNESS FLOOR IS WRITTEN IN THREE PLACES AND THEY MUST MOVE TOGETHER:
@@ -1489,7 +1476,8 @@ class Backlight:
                 return
             except OSError:
                 pass  # no udev grant here -- fall through
-        self._cmd.send(["brightnessctl", "-q", "set", "%d%%" % pct])
+        self._cmd.send("brightness",
+                       ["brightnessctl", "-q", "set", "%d%%" % pct])
 
 
 def brightness_to_user(raw):
@@ -1853,6 +1841,11 @@ class Row(Gtk.Box):
         self.icon.set_text(glyph)
         self.icon.show()
 
+    def clear_password(self):
+        self.entry.set_text("")
+        self.entry.set_visibility(False)
+        self.eye.set_label(ICON_EYE)
+
     def _toggle_visibility(self, _b):
         shown = not self.entry.get_visibility()
         self.entry.set_visibility(shown)
@@ -1914,6 +1907,8 @@ class Panel(Gtk.Window):
         self._rescan = 0
         self._audio_poll = 0
         self._coalesce = 0
+        self._focus_timer = 0
+        self._bt_start_timer = 0
         self._scan_asked = -1
         self.set_resizable(False)
 
@@ -2131,6 +2126,9 @@ class Panel(Gtk.Window):
             self.show_panel()
 
     def show_panel(self):
+        if self.is_open():
+            self.refresh()
+            return
         self.error = None
         self.busy = None
         self.set_expanded(None)
@@ -2142,7 +2140,7 @@ class Panel(Gtk.Window):
         # post-map focus-in/focus-out pair happens on every map, so a flag left
         # armed from the previous showing dismisses this one instantly.
         self._focus_armed = False
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self._closing = False
         self.show()
         self.fade.set_reveal_child(True)
@@ -2178,7 +2176,13 @@ class Panel(Gtk.Window):
         self.nm.unsubscribe()
         self.bt.unsubscribe()
         self.bt.stop_discovery()
-        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll"):
+        for box in self.wifi_groups:
+            for row in box.get_children():
+                row.clear_password()
+        for row in (self.volume_row, self.brightness_row):
+            row._release()
+        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll",
+                     "_focus_timer"):
             source = getattr(self, attr)
             if source:
                 GLib.source_remove(source)
@@ -2221,6 +2225,7 @@ class Panel(Gtk.Window):
 
     # -- focus and dismissal -------------------------------------------------
     def _arm_focus_close(self):
+        self._focus_timer = 0
         self._focus_armed = True
         return False
 
@@ -2836,11 +2841,14 @@ class Panel(Gtk.Window):
             },
         }
         if psk:
-            # SAE is preferred where the AP offers both: NM negotiates down on
-            # its own, whereas asking for wpa-psk against a WPA3-only AP fails.
+            # sae means WPA3 only; wpa-psk covers WPA2 and WPA3.
             settings["802-11-wireless-security"] = {
                 "key-mgmt": GLib.Variant("s", "sae" if kind == "sae" else "wpa-psk"),
                 "psk": GLib.Variant("s", psk),
+            }
+        elif kind == "owe":
+            settings["802-11-wireless-security"] = {
+                "key-mgmt": GLib.Variant("s", "owe"),
             }
         self._begin(ap["ssid_raw"], "Connecting to %s" % ap["ssid"])
         self.nm.add_and_activate(settings, dev, ap["path"], self._done)
@@ -2918,13 +2926,17 @@ class Panel(Gtk.Window):
         so switching Bluetooth on still lands you on the device list.
         """
         self._bt_pending = "start" if on else "stop"
+        if self._bt_start_timer:
+            GLib.source_remove(self._bt_start_timer)
+            self._bt_start_timer = 0
         self.hide_panel()
 
         def done(err):
             if err or not on:
                 self._bt_pending = None
             else:
-                GLib.timeout_add(BT_START_MS, self._bt_start_expired)
+                self._bt_start_timer = GLib.timeout_add(
+                    BT_START_MS, self._bt_start_expired)
             self.show_panel()
             if err:
                 self.error = friendly_error(err)
@@ -2932,6 +2944,7 @@ class Panel(Gtk.Window):
         self.bt.set_service(on, done)
 
     def _bt_start_expired(self):
+        self._bt_start_timer = 0
         if self._bt_pending == "start":
             self._bt_pending = None
             self.error = "Bluetooth did not start"
@@ -3053,28 +3066,13 @@ def main():
     if show_now:
         win.show_panel()
 
-    try:
-        with open(PIDFILE, "w") as f:
-            f.write(str(os.getpid()))
-    except OSError:
-        pass  # no toggle, but the panel still works -- do not fail on this
-
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1,
                          lambda *_a: (win.toggle_visible(), True)[1])
-    # Quit cleanly on SIGTERM so the finally below runs and no pidfile is left
-    # behind. unix_signal_add defers to the main loop rather than running Python
-    # inside a signal handler.
+    # unix_signal_add defers to the main loop rather than running Python inside a
+    # signal handler.
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, _on_sigterm)
 
-    try:
-        Gtk.main()
-    finally:
-        try:
-            with open(PIDFILE) as f:
-                if int(f.read().strip()) == os.getpid():
-                    os.unlink(PIDFILE)
-        except (OSError, ValueError):
-            pass
+    Gtk.main()
     return 0
 
 
