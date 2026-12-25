@@ -119,7 +119,9 @@ def test_only_a_click_outside_dismisses(cal, window, x, open_after):
         x=0, y=0, width=300, height=300)
     window.panel.translate_coordinates.return_value = (800, 0)
     window.toggle_visible()
-    window._on_button_press(window, mock.MagicMock(x=x, y=50))
+    window.get_window = mock.MagicMock()
+    window._on_button_press(
+        window, mock.MagicMock(window=window.get_window(), x=x, y=50))
     assert window.is_open() == open_after
 
 
