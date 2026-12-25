@@ -236,9 +236,12 @@ def windows():
     reads exactly like a workspace whose last window just closed. Harmless for
     a geometry lookup; not harmless for the auto drop-out in sync(), which
     tears monocle down the moment it sees fewer than two windows.
+
+    With no output left the tree holds only sway's own `__i3`. The windows still
+    exist and come back with the next output, so that is no answer either.
     """
     tree = swaymsg("-t", "get_tree")
-    if not tree:
+    if not tree or all(output["name"] == "__i3" for output in tree["nodes"]):
         return None
     found = []
     _walk(tree, found)

@@ -36,6 +36,8 @@ class FakeSway:
         self.modes = {"default": dict(CONFIG_BINDS), "passthrough": {}}
         self.commands = []
         self.rule = None
+        self.answers = True
+        self.queries_until_no_output = None
         self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
@@ -99,10 +101,24 @@ class FakeSway:
                                 for c in sorted(self.floating(), key=self._height)
                                 if self.windows[c]["ws"] == name]}
             for name in ("1", "2")]
-        return {"type": "root", "nodes": workspaces, "floating_nodes": []}
+        outputs = [{"type": "output", "name": "__i3", "nodes": [], "floating_nodes": []}]
+        if self.queries_until_no_output != 0:
+            outputs.append({"type": "output", "name": "HEADLESS-1", "nodes": workspaces,
+                            "floating_nodes": []})
+        return {"type": "root", "nodes": outputs, "floating_nodes": []}
 
     def __call__(self, *args, parse=True):
+        if not self.answers:
+            return None
+        reply = self._reply(*args)
+        if args[0] == "-t" and self.queries_until_no_output:
+            self.queries_until_no_output -= 1
+        return reply
+
+    def _reply(self, *args):
         if args[:2] == ("-t", "get_workspaces"):
+            if self.queries_until_no_output == 0:
+                return []
             return [{"name": n, "focused": n == self.workspace, "visible": n == self.workspace,
                      "rect": dict(AREA)} for n in ("1", "2")]
         if args[:2] == ("-t", "get_config"):
@@ -398,6 +414,35 @@ def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, swa
     serve(lambda: monocle.enable("1"), lambda: sway.visit("2", None),
           lambda: sway.rect(2).update(height=900), {"change": "unspecified"})
     assert sway.windows[2]["ws"] == "1"
+
+
+@pytest.mark.parametrize("queries", range(8))
+def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
+    """sway lists no windows until an output returns. The last output may go between two looks."""
+    sway.open(1)
+    sway.open(2)
+
+    def output_returns():
+        sway.queries_until_no_output = None
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"),
+          lambda: setattr(sway, "queries_until_no_output", queries),
+          *[{"change": "unspecified"}] * 8, output_returns, {"change": "unspecified"})
+    assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
+    assert sway.floating() == {1, 2}
+    assert sway.rect(2) == AREA
+    assert shadowed(sway)
+
+
+def test_unanswered_queries_keep_monocle(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: setattr(sway, "answers", False),
+          {"change": "unspecified"}, window("focus", 2), lambda: setattr(sway, "answers", True),
+          window("focus", 2))
+    assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
+    assert shadowed(sway)
 
 
 def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):

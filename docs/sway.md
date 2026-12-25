@@ -1749,6 +1749,10 @@ weighed and rejected as a hidden state you cannot see on screen.
 > answer" and `live_order()` then returns the **recorded** order unchanged;
 > `all_windows_on()` flattens it to `[]`, which is right for the geometry
 > lookups in `show()`/`reconcile()` that only ask "where is this con_id now".
+>
+> **No outputs counts as no answer.** Undocking with the panel off leaves sway
+> without an output for a moment, and its tree then lists only its internal
+> `__i3` output and no windows. They all come back with the next output.
 
 ### Which windows belong to the stack
 
