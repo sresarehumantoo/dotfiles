@@ -1894,7 +1894,9 @@ Two properties that keep it safe:
   can itself provoke, so a window that *cannot* reach the area (an XWayland
   client with size hints, or any window with a maximum size) would otherwise be
   re-placed on every event forever. A memo keyed by con_id holds the last target asked for
-  and is cleared the moment the rects agree.
+  and is cleared the moment the rects agree. Every `output` event clears it too: an
+  output that goes and returns can leave the window at its own size with the target
+  unchanged, and nothing may have confirmed the size since the last time.
 
 Measured, one window event after a 40px zone change: old code `h=1138` against
 an `h=1098` area, forever; new code `1138 -> 1098`, and `1098 -> 1138` when the

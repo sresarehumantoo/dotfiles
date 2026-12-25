@@ -437,6 +437,42 @@ def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
     assert shadowed(sway)
 
 
+@pytest.mark.parametrize("noticed", [True, False])
+def test_shown_window_fills_the_area_after_every_loss_of_the_output(
+        monocle, sway, serve, noticed):
+    """The window comes back at its own size each time, and no later event confirms the new
+    one. An output can be back before the daemon has looked."""
+    sway.open(1)
+    sway.open(2)
+    changed = {"change": "unspecified"}
+    sizes = []
+
+    def output_goes():
+        sway.queries_until_no_output = 0
+
+    def output_returns():
+        sway.queries_until_no_output = None
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"),
+          *[output_goes, *[changed] * noticed, output_returns, changed,
+            lambda: sizes.append(dict(sway.rect(2)))] * 3)
+    assert sizes == [AREA] * 3
+
+
+def test_window_that_refuses_the_size_is_not_asked_again_on_every_event(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    asked = []
+
+    def refuse():
+        asked.append(sum("resize" in command for command in sway.commands))
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"), refuse, *[window("focus", 2), refuse] * 4)
+    assert asked[-1] - asked[0] == 1
+
+
 def test_daemon_starting_without_an_output_leaves_the_state_for_the_next_one(
         monocle, sway, serve):
     sway.open(1)

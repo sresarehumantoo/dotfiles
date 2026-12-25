@@ -527,7 +527,9 @@ def disable(ws_name):
 # memo a window that CANNOT reach the area — an XWayland client with size hints,
 # or any window with a maximum size — would be re-placed on every event for the
 # life of the session. Keyed by con_id, holding the last target we asked for; a
-# new target (the area really moved) clears the entry and earns a fresh attempt.
+# new target (the area really moved) earns a fresh attempt, and so does every
+# `output` event: an output that goes and returns leaves the window at its own
+# size with the target unchanged.
 _asked = {}
 
 
@@ -804,6 +806,8 @@ def serve():
         if change not in EVENTS:
             continue
 
+        if change == "unspecified":
+            _asked.clear()
         state = read_state()
         if state and change == "reload":
             install_bindings()
