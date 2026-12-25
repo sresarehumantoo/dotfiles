@@ -208,6 +208,17 @@ func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 		t.Error("killed swayidle still listed")
 	}
 
+	killScript := func() {
+		for _, pid := range processesWith("sway-autostart", "SWAYSOCK="+s.sock) {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	syscall.Kill(s.locker(), syscall.SIGKILL)
+	time.Sleep(300 * time.Millisecond)
+	killScript()
+	s.load() // the killed script's pause must not hold the lock
+	s.locker()
+
 	noLogind := s.sock + ".nologind"
 	if err := os.WriteFile(noLogind, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -217,10 +228,8 @@ func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 	if n := len(s.lockers()); n != 0 {
 		t.Errorf("%d swayidle processes before logind is back, want 0", n)
 	}
-	for _, pid := range processesWith("sway-autostart", "SWAYSOCK="+s.sock) {
-		syscall.Kill(pid, syscall.SIGKILL)
-	}
-	s.load() // the killed script's wait must not hold the lock
+	killScript()
+	s.load() // nor its wait for logind
 	s.locker()
 	os.Remove(noLogind)
 

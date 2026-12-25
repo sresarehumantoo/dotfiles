@@ -76,6 +76,16 @@ var pacmanNames = map[string]string{
 	"docker-buildx-plugin":    "docker-buildx",
 	"docker-compose-plugin":   "docker-compose",
 	"gh":                      "github-cli",
+
+	"sway-notification-center": "swaync",
+	"mako-notifier":            "mako",
+	"poweralertd":              "", // only in the AUR, and pacman installs nothing when one name is unknown
+	"xwayland":                 "xorg-xwayland",
+	"swaynag":                  "",                       // part of sway on Arch
+	"network-manager-gnome":    "network-manager-applet", // depends on nm-connection-editor
+	"pipewire-bin":             "pipewire",
+	"gir1.2-gtklayershell-0.1": "gtk-layer-shell",
+	"python3-gi-cairo":         "python-cairo",
 }
 
 // brewNames maps canonical (apt) package names to Homebrew formulae.

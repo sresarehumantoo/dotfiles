@@ -269,7 +269,8 @@ EOF
 
     mkdir -p "$output"
     tmp=$(mktemp -d "$output/.$component-XXXXXX")
-    trap '[[ ! -s $tmp/cid ]] || docker rm -f "$(<"$tmp/cid")" >/dev/null 2>&1 || true
+    trap 'while kill -0 "${!:-}" 2>/dev/null && [[ ! -s $tmp/cid ]]; do sleep 0.1; done
+        [[ ! -s $tmp/cid ]] || docker rm -f "$(<"$tmp/cid")" >/dev/null 2>&1 || true
         rm -rf "$tmp"' EXIT
     chmod 0755 "$tmp"
     docker image inspect -f 'image debian:trixie {{.Id}}' debian:trixie >"$tmp/BUILDINFO"
@@ -277,8 +278,9 @@ EOF
 
     # In the background because docker run does not stop on Ctrl-C, and wait does.
     # The trap removes the container by id, not by name: the name may belong to a
-    # build that was already running.
-    docker run --rm --name "$image" --cidfile "$tmp/cid" --cpus 6 --memory 7g \
+    # build that was already running. setsid keeps Ctrl-C from the client, which
+    # has to live until it has written the id.
+    setsid docker run --rm --name "$image" --cidfile "$tmp/cid" --cpus 6 --memory 7g \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$repo/scripts/sway:/repo/scripts/sway:ro" \
         -v "$repo/config/sway:/repo/config/sway:ro" \

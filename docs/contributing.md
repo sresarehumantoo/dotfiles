@@ -267,8 +267,9 @@ spinner concurrency, and GitHub release asset selection from a fixture.
 ```bash
 make test       # go test ./cmd/... ./internal/... ./tests/...
 make test-race  # go test -race ./cmd/... ./internal/... ./tests/...
+make test-sway  # pytest tests/sway, for the Python helpers in config/sway (needs pytest)
 make lint       # go vet
-make ci         # fmt-check + lint + build + test + test-race
+make ci         # fmt-check + lint + check-decoupling + build + test + test-race + test-sway
 ```
 
 Tests use `t.TempDir()` and `t.Setenv` and don't touch real system files. Each
@@ -298,8 +299,9 @@ out under sudo across a real `$HOME`, and most install paths have no test.
 
 Every push and pull request runs:
 
-- **`go`**: `gofmt -s` formatting, `go vet`, build of `dfinstall`, the test suite, and the suite again under the race detector.
-- **`shellcheck`**: the standalone bash scripts in `config/devtools/` and
-  `bootstrap/` (the two `scandir`s in `ci.yml`). A repo-wide scan is
+- **`go`**: `gofmt -s` formatting, `go vet`, build of `dfinstall`, the test suite, the suite again under the race detector, and the pytest suite in `tests/sway/`.
+- **`shellcheck`**: the standalone bash scripts in `config/devtools/`,
+  `bootstrap/` and `scripts/` (the `scandir`s in `ci.yml`), and every file in
+  `config/sway/` with a shell shebang. A repo-wide scan is
   deliberately not run: it would pull in `config/shell/`: zsh files and
   shebang-less rc files ShellCheck can't parse.
