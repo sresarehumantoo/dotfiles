@@ -27,16 +27,16 @@ func newSwayHost(t *testing.T) *swayHost {
 	}
 	h := &swayHost{
 		path: stubPath(t, map[string]string{
-			"swayidle":        `echo "$WAYLAND_DISPLAY" >>"$SWAYSOCK.displays"; while :; do /bin/sleep 0.1; done`,
+			"swayidle":        `: >"$SWAYSOCK.started"; while :; do /bin/sleep 0.1; done`,
 			"xdg-desktop-por": `while :; do /bin/sleep 0.1; done`,
-			"busctl":          "",
+			"busctl":          `[ ! -e "$SWAYSOCK.nologind" ]`,
 			"systemctl": `echo "$*" >>"$LOG"
 case $* in *" stop "*) [ -z "$STUCK" ] || exec /bin/sleep 20 ;; esac`,
 			"dbus-update-activation-environment": `echo "dbus-update $*" >>"$LOG"`,
 		}),
 		home: t.TempDir(),
 	}
-	for _, tool := range []string{"cat", "dirname", "flock", "grep", "ln", "pgrep", "readlink", "rm", "sed", "sleep", "timeout", "tr"} {
+	for _, tool := range []string{"cat", "dirname", "flock", "grep", "pgrep", "readlink", "rm", "sed", "sleep", "timeout", "tr"} {
 		real, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skip(err)
@@ -208,9 +208,25 @@ func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 		t.Error("killed swayidle still listed")
 	}
 
+	noLogind := s.sock + ".nologind"
+	if err := os.WriteFile(noLogind, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	syscall.Kill(s.locker(), syscall.SIGKILL)
+	time.Sleep(3 * time.Second)
+	if n := len(s.lockers()); n != 0 {
+		t.Errorf("%d swayidle processes before logind is back, want 0", n)
+	}
+	for _, pid := range processesWith("sway-autostart", "SWAYSOCK="+s.sock) {
+		syscall.Kill(pid, syscall.SIGKILL)
+	}
+	s.load() // the killed script's wait must not hold the lock
+	s.locker()
+	os.Remove(noLogind)
+
 	s.crash()
 	s.ended()
-	if left, _ := filepath.Glob(s.sock + ".[iw]*"); len(left) > 0 {
+	if left, _ := filepath.Glob(s.sock + ".idle"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -256,17 +272,19 @@ func TestCrashAndLoginAtOnce(t *testing.T) {
 	if n := len(processesWith("swayidle", "XDG_RUNTIME_DIR="+h.runtime)); n != 1 {
 		t.Errorf("%d swayidle processes, want 1", n)
 	}
+}
 
-	used := strings.TrimSpace(string(must(os.ReadFile(last.sock + ".displays"))))
-	conn, err := net.Dial("unix", used)
-	if err != nil {
-		t.Fatalf("swayidle's display %s: %v", used, err)
+func TestSwayidleStartsWithoutFlock(t *testing.T) {
+	t.Parallel()
+	s := newSwayHost(t).compositor(t, "a", "wayland-1")
+	if err := os.Remove(filepath.Join(s.path, "flock")); err != nil {
+		t.Fatal(err)
 	}
-	conn.Close()
-	last.crash()
-	h.compositor(t, "e", "wayland-1")
-	if _, err := net.Dial("unix", used); err == nil {
-		t.Errorf("%s leads to the next compositor", used)
+	s.load()
+	first := s.locker()
+	s.load()
+	if got := s.locker(); got != first {
+		t.Errorf("swayidle was %d, is %d after a reload", first, got)
 	}
 }
 
@@ -308,13 +326,17 @@ func TestSessionStartOrder(t *testing.T) {
 	}
 
 	s.run("xdg-desktop-por &", "SWAYSOCK="+filepath.Join(h.runtime, "gone.sock"))
-	check("login", []string{kill})
-
 	start := time.Now()
 	check("login with a stuck portal", nil, "STUCK=1")
 	if d := time.Since(start); d > 8*time.Second {
 		t.Errorf("a stuck portal held waybar for %s", d)
 	}
+	if info, err := os.Stat(s.sock + ".started"); err != nil {
+		t.Error(err)
+	} else if d := info.ModTime().Sub(start); d > 2*time.Second {
+		t.Errorf("a stuck portal held swayidle for %s", d)
+	}
+	check("login", []string{kill})
 
 	other := h.compositor(t, "b", "wayland-2")
 	other.run("xdg-desktop-por &")
@@ -327,11 +349,4 @@ func TestAutostartUsesTheConfiguredLock(t *testing.T) {
 	if got := firstMatch(t, readRepoFile(t, "config", "sway", "sway-autostart"), `(?m)^lock='(.*)'$`); got != lock {
 		t.Errorf("sway-autostart locks with %q, the config with %q", got, lock)
 	}
-}
-
-func must[T any](v T, err error) T {
-	if err != nil {
-		panic(err)
-	}
-	return v
 }

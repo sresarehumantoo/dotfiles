@@ -22,17 +22,13 @@ swaysock_of() {
 # could serve only one of them.
 keep_idle() {
     exec 9>"$SWAYSOCK.idle"
-    flock -n 9 || return
+    flock -n 9
+    [ $? -ne 1 ] || return # any other failure, such as no flock, must still lock
 
     # One this script does not look after, such as one from an older config.
     for pid in $(pgrep -x swayidle); do
         [ "$(swaysock_of "$pid")" = "$SWAYSOCK" ] && return
     done
-
-    # The next compositor reuses the name in WAYLAND_DISPLAY. A hard link stays
-    # with this one, so a late start cannot attach to the wrong session.
-    display=$SWAYSOCK.wayland
-    ln -f "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" "$display" || display=$WAYLAND_DISPLAY
 
     while session_alive "$SWAYSOCK"; do
         # after-resume relights the outputs on every wake, so a suspend taken
@@ -41,7 +37,7 @@ keep_idle() {
         # over USB on the first pass, and misses it. The second pass is
         # backgrounded: -w blocks swayidle until the command returns, and a
         # suspend in that window would not lock first.
-        WAYLAND_DISPLAY=$display swayidle -w \
+        swayidle -w \
             timeout 600 "$lock" \
             timeout 900 'swaymsg "output * power off"' \
                 resume 'swaymsg "output * power on"' \
@@ -51,14 +47,14 @@ keep_idle() {
             9>&-
         sleep 2
         # swayidle exits when it loses D-Bus, and one started before logind is
-        # back never picks up its sleep and lock events. Locking on idle works
-        # without logind, so do not wait forever.
+        # back never reacts to `loginctl lock-session`. It still locks on idle
+        # and before sleep, so do not wait forever.
         session_alive "$SWAYSOCK" && timeout 30 sh -c '
             until busctl --system get-property org.freedesktop.login1 \
                 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited
-            do sleep 1; done' >/dev/null 2>&1
+            do sleep 1; done' >/dev/null 2>&1 9>&-
     done
-    rm -f "$display" "$SWAYSOCK.idle"
+    rm -f "$SWAYSOCK.idle"
 }
 
 portals_in_use() {
