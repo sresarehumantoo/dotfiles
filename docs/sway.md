@@ -2954,13 +2954,13 @@ is therefore built once by a resident server (autostarted from
 it: **SIGUSR1 toggles visibility**.
 
 The server costs ~55 MB RSS resident. A click costs little more than starting
-Python (medians of 60 interleaved runs on a busy machine):
+Python (medians of 60 interleaved runs):
 
 | | before the split | after |
 |---|---|---|
-| `python3 -c pass` | 20 ms | 20 ms |
-| `sway-controlcenter` | 53 ms | 26 ms |
-| `sway-calendar` | 37 ms | 27 ms |
+| `python3 -c pass` | 16 ms | 16 ms |
+| `sway-controlcenter` | 43 ms | 21 ms |
+| `sway-calendar` | 30 ms | 22 ms |
 
 The difference is compilation: Python never caches the bytecode of the script it
 is given, so each click used to compile a whole panel in order to skip it.
