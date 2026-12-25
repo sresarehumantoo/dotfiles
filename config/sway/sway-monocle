@@ -145,8 +145,10 @@ FORWARD = ("right", "down")
 
 
 def runtime_dir():
+    """One directory per sway: two sessions can share XDG_RUNTIME_DIR, and each needs
+    its own daemon, and a record of its own windows."""
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}"
-    d = os.path.join(base, APP_ID)
+    d = os.path.join(base, APP_ID, os.path.basename(os.environ.get("SWAYSOCK", "")))
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -540,7 +542,9 @@ def disable(ws_name):
 # memo a window that CANNOT reach the area — an XWayland client with size hints,
 # or any window with a maximum size — would be re-placed on every event for the
 # life of the session. Keyed by con_id, holding the last target we asked for; a
-# new target (the area really moved) clears the entry and earns a fresh attempt.
+# new target (the area really moved) earns a fresh attempt, and so does every
+# `output` event: an output that goes and returns leaves the window at its own
+# size with the target unchanged.
 _asked = {}
 
 
@@ -820,8 +824,7 @@ def serve():
     # ⚠ Single-instance guard by a lock, not pgrep — `pgrep -f sway-monocle`
     # matches the `sh -c` sway uses to launch this, so the server would decide
     # it was already running and never start. The kernel drops the lock with the
-    # process; the pid in the file is only there for a human to read. It is not
-    # called `server.pid` because a daemon from before the lock deletes that.
+    # process; the pid in the file is only there for a human to read.
     lock = open(lock_path(), "a")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -876,6 +879,8 @@ def listen():
 
 
 def catch_up(changes):
+    if "unspecified" in changes:
+        _asked.clear()
     state = read_state()
     if not state or not changes:
         return

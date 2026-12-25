@@ -1828,8 +1828,10 @@ second:
 - A daemon that cannot start at all is tried once a second. The loop asks
   `swaymsg` for the version after each failure, so it still ends with the session.
 
-Only one daemon runs because it holds an `flock` on
-`$XDG_RUNTIME_DIR/sway-monocle/server.lock`. The kernel releases it when the
+Only one daemon runs per sway because it holds an `flock` on `server.lock` in
+`$XDG_RUNTIME_DIR/sway-monocle/<name of the sway socket>/`, next to the state file.
+Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
+second would have no daemon. The kernel releases the lock when the
 process ends, however it ends, so the file staying behind means nothing. The pid
 inside is there for a human who wants to stop it.
 
@@ -1909,7 +1911,9 @@ Two properties that keep it safe:
   can itself provoke, so a window that *cannot* reach the area (an XWayland
   client with size hints, or any window with a maximum size) would otherwise be
   re-placed on every event forever. A memo keyed by con_id holds the last target asked for
-  and is cleared the moment the rects agree.
+  and is cleared the moment the rects agree. Every `output` event clears it too: an
+  output that goes and returns can leave the window at its own size with the target
+  unchanged, and nothing may have confirmed the size since the last time.
 
 Measured, one window event after a 40px zone change: old code `h=1138` against
 an `h=1098` area, forever; new code `1138 -> 1098`, and `1098 -> 1138` when the

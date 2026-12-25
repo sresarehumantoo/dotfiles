@@ -446,6 +446,42 @@ def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
     assert sway.binds != CONFIG_BINDS
 
 
+@pytest.mark.parametrize("noticed", [True, False])
+def test_shown_window_fills_the_area_after_every_loss_of_the_output(
+        monocle, sway, serve, noticed):
+    """The window comes back at its own size each time, and no later event confirms the new
+    one. An output can be back before the daemon has looked."""
+    sway.open(1)
+    sway.open(2)
+    changed = {"change": "unspecified"}
+    sizes = []
+
+    def output_goes():
+        sway.queries_until_no_output = 0
+
+    def output_returns():
+        sway.queries_until_no_output = None
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"),
+          *[output_goes, *[changed] * noticed, output_returns, changed,
+            lambda: sizes.append(dict(sway.rect(2)))] * 3)
+    assert sizes == [AREA] * 3
+
+
+def test_window_that_refuses_the_size_is_not_asked_again_on_every_event(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    asked = []
+
+    def refuse():
+        asked.append(sum("resize" in command for command in sway.commands))
+        sway.rect(2).update(DIALOG)
+
+    serve(lambda: monocle.enable("1"), refuse, *[window("focus", 2), refuse] * 4)
+    assert asked[-1] - asked[0] == 1
+
+
 def test_daemon_starting_without_an_output_leaves_the_state_for_the_next_one(
         monocle, sway, serve):
     sway.open(1)
@@ -623,11 +659,18 @@ def test_stopping_daemon_leaves_keys_that_start_the_client(monocle, sway, serve)
                           for keys, command in CONFIG_BINDS.items()}
 
 
-def test_daemon_from_before_the_lock_cannot_take_it_away_by_removing_its_pidfile(
-        monocle, sway, serve):
-    pidfile = os.path.join(monocle.runtime_dir(), "server.pid")
-    open(pidfile, "w").close()
+def test_sessions_sharing_a_runtime_dir_each_have_a_daemon_and_a_state(
+        monocle, sway, serve, monkeypatch):
     sway.open(1)
     sway.open(2)
-    serve(lambda: monocle.enable("1"), lambda: os.unlink(pidfile), monocle.serve)
+    seen = []
+
+    def other_session():
+        monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.2.sock")
+        serve(lambda: seen.append(monocle.read_state()))
+        monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.1.sock")
+
+    monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.1.sock")
+    serve(lambda: monocle.enable("1"), other_session)
+    assert seen == [{}]
     assert monocle.read_state()["1"]["order"] == [1, 2]
