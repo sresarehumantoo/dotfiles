@@ -674,3 +674,17 @@ def test_sessions_sharing_a_runtime_dir_each_have_a_daemon_and_a_state(
     serve(lambda: monocle.enable("1"), other_session)
     assert seen == [{}]
     assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_state_of_an_earlier_sway_with_the_same_socket_name_is_dropped(
+        monocle, sway, serve, monkeypatch, tmp_path):
+    socket = tmp_path / "sway-ipc.1000.1.sock"
+    socket.touch()
+    monkeypatch.setenv("SWAYSOCK", str(socket))
+    monocle.write_state({"1": {"order": [1, 2], "shown": 2}})
+    os.utime(monocle.state_path(), (1, 1))
+    sway.open(1, floating=True)
+    sway.open(2, floating=True)
+    serve()
+    assert monocle.read_state() == {}
+    assert sway.floating() == {1, 2}
