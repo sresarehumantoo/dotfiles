@@ -26,6 +26,9 @@ from gi.repository import GLib, Gdk, Gtk, GtkLayerShell  # noqa: E402
 #   swaymsg -t get_outputs | jq '.[0].rect, .[0].layer_shell_surfaces'
 GAP = 0
 EDGE_MARGIN = 10   # waybar's own margin-left/right, for the left/right anchors
+# Room for the CSS drop shadow: a Gtk.Revealer clips what its child draws outside
+# it. At 48 the edge of the 36px blur is visibly cut off.
+SHADOW_MARGIN = 72
 
 # How long to ignore focus events after mapping. A layer surface emits a
 # spurious focus-in -> focus-out pair within milliseconds of mapping, so an
@@ -132,6 +135,9 @@ class LayerPanel(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_valign(Gtk.Align.START)
         root.set_margin_top(GAP)
+        root.set_margin_bottom(SHADOW_MARGIN)
+        root.set_margin_start(SHADOW_MARGIN)
+        root.set_margin_end(SHADOW_MARGIN)
         if anchor == "left":
             root.set_halign(Gtk.Align.START)
             root.set_margin_start(EDGE_MARGIN)
