@@ -1,74 +1,24 @@
 import os
 import resource
+import shutil
 import signal
 import subprocess
 import sys
 import time
-import types
-from pathlib import Path
 from unittest import mock
 
+import fake_gtk
 import pytest
-
-SWAY = Path(__file__).resolve().parents[2] / "config" / "sway"
-
-
-class FakeGLib:
-    """Timers that fire only when a test says so."""
-
-    PRIORITY_DEFAULT = 0
-    MAXINT32 = 2**31 - 1
-
-    class Error(Exception):
-        message = "failed"
-
-    def __init__(self):
-        self.timers = {}
-        self._ids = 0
-
-    def timeout_add(self, ms, callback, *args):
-        self._ids += 1
-        self.timers[self._ids] = (ms, callback, args)
-        return self._ids
-
-    def source_remove(self, source):
-        del self.timers[source]
-
-    def pending(self, callback):
-        return [source for source, timer in self.timers.items()
-                if timer[1] == callback]
-
-    @staticmethod
-    def Variant(_signature, value):
-        return value
-
-
-class FakeWindow:
-    visible = False
-
-    def show(self):
-        self.visible = True
-
-    def hide(self):
-        self.visible = False
-
-    def get_visible(self):
-        return self.visible
 
 
 @pytest.fixture
 def cc():
-    gtk = mock.MagicMock(Window=FakeWindow)
-    gtk.Box = type("Box", (), {})
-    gtk.DrawingArea = type("DrawingArea", (), {})
-    repository = mock.MagicMock(GLib=FakeGLib(), Gtk=gtk)
-    path = SWAY / "sway-controlcenter"
-    module = types.ModuleType("sway_controlcenter")
-    module.__file__ = str(path)
-    with mock.patch.dict(
-            sys.modules, {"gi": mock.MagicMock(), "gi.repository": repository}):
-        exec(compile(path.read_text(), str(path), "exec"), module.__dict__)
-    return module
+    return fake_gtk.load("controlcenter_ui")
+
+
+@pytest.fixture
+def backend():
+    return fake_gtk.load("backend")
 
 
 def slider(cc):
@@ -88,10 +38,12 @@ def wifi_row(cc):
 @pytest.fixture
 def panel(cc):
     p = cc.Panel.__new__(cc.Panel)
-    for name in ("nm", "bt", "audio", "fade", "refresh", "set_expanded",
-                 "_render_bt", "_render_sound"):
+    for name in ("nm", "bt", "audio", "fade", "refresh", "render",
+                 "set_expanded", "_saved_read", "_render_sound"):
         setattr(p, name, mock.MagicMock())
     p.snap = None
+    p.bt_snap = None
+    p._scan_due = False
     p.expanded = None
     p.error = None
     p.busy = None
@@ -124,7 +76,7 @@ def test_showing_an_open_panel_only_refreshes(cc, panel):
 def test_hiding_leaves_only_the_fade_timer(cc, panel):
     panel.show_panel()
     panel.hide_panel()
-    assert [timer[0] for timer in cc.GLib.timers.values()] == [cc.FADE_MS]
+    assert [timer[0] for timer in cc.GLib.timers.values()] == [cc.layer_shell.FADE_MS]
 
 
 def test_hiding_ends_a_scrub(cc, panel):
@@ -172,6 +124,197 @@ def test_a_bluetooth_start_that_expired_can_be_retried(cc, panel):
     assert len(cc.GLib.pending(panel._bt_start_expired)) == 1
 
 
+WIFI_ON = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/1"}}
+
+
+@pytest.fixture
+def live(cc, panel):
+    """The panel with its real reads, whose answers a test sends itself."""
+    del panel.refresh, panel.render
+    panel._render_nm = mock.MagicMock()
+    panel._render_bt = mock.MagicMock()
+    panel._render_display = mock.MagicMock()
+    panel.switch = mock.MagicMock()
+    panel._nm_read = cc.Reader(panel.nm.snapshot, panel._got_nm)
+    panel._bt_read = cc.Reader(panel.bt.snapshot, panel._got_bt)
+    return panel
+
+
+def answer(read, *result):
+    """Reply to the latest call of an asynchronous read."""
+    read.call_args.args[0](*result)
+
+
+def test_opening_does_not_wait_for_networkmanager(live):
+    live.show_panel()
+    assert live.is_open()
+    live._render_nm.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    assert live.snap is WIFI_ON
+    live._render_nm.assert_called_once()
+
+
+def test_opening_scans_the_device_in_the_first_answer(live):
+    live.snap = {"wireless_enabled": True, "wifi_dev": {"path": "/dev/gone"}}
+    live.show_panel()
+    live.nm.request_scan.assert_not_called()
+
+    answer(live.nm.snapshot, WIFI_ON)
+    live.refresh()
+    answer(live.nm.snapshot, WIFI_ON)
+    live.nm.request_scan.assert_called_once_with("/dev/1")
+
+
+def test_an_answer_after_closing_does_not_scan(live):
+    live.show_panel()
+    live.hide_panel()
+    answer(live.nm.snapshot, WIFI_ON)
+    live.nm.request_scan.assert_not_called()
+
+
+def test_an_answer_from_before_the_wifi_switch_is_not_drawn(live):
+    live.refresh()
+    live._on_switch(live.switch, None)
+    answer(live.nm.snapshot, WIFI_ON)
+    live._render_nm.assert_not_called()
+
+    answer(live.nm.snapshot, dict(WIFI_ON, wireless_enabled=False))
+    live._render_nm.assert_called_once()
+    assert not live.snap["wireless_enabled"]
+
+
+def test_an_action_shows_as_busy_before_any_answer(live):
+    live.snap = WIFI_ON
+    live._begin(b"cafe", "Connecting to cafe")
+    live._render_nm.assert_called_once()
+
+
+@pytest.fixture
+def read(backend):
+    calls, results = [], []
+    reader = backend.Reader(calls.append, results.append)
+    return reader, calls, results
+
+
+def test_reads_do_not_overlap(read):
+    reader, calls, results = read
+    for _ in range(3):
+        reader.ask()
+    assert len(calls) == 1
+
+    calls[0]("old")
+    assert len(calls) == 2
+    calls[1]("new")
+    assert len(calls) == 2
+    assert results == ["old", "new"]
+
+
+def test_a_discarded_read_is_repeated(read):
+    reader, calls, results = read
+    reader.ask()
+    reader.discard()
+    calls[0]("stale")
+    calls[1]("fresh")
+    assert results == ["fresh"]
+
+
+def test_discarding_with_nothing_out_reads_nothing(read):
+    reader, calls, _results = read
+    reader.discard()
+    reader.ask()
+    calls[0]("fresh")
+    assert len(calls) == 1
+
+
+class FakeBus:
+    """Holds each asynchronous call until the test replies to it."""
+
+    def __init__(self, error):
+        self.error = error
+        self.calls = []
+
+    def call(self, *args):
+        self.calls.append(args)
+
+    def call_finish(self, res):
+        if res is None:
+            raise self.error()
+        return mock.MagicMock(unpack=lambda: (res,))
+
+    def reply(self, call, value):
+        call[-1](self, value)
+
+
+@pytest.fixture
+def nm(backend):
+    bus = FakeBus(backend.GLib.Error)
+    backend.Gio.bus_get_sync = lambda *_args: bus
+    return backend.NetworkManager()
+
+
+def wifi_profile(ssid, name):
+    return {"connection": {"type": "802-11-wireless", "id": name},
+            "802-11-wireless": {"ssid": ssid}}
+
+
+def test_saved_profiles_keep_their_order(nm):
+    done = mock.MagicMock()
+    nm.reload_saved(done)
+    listing, = nm.bus.calls
+    nm.bus.reply(listing, ["/1", "/2", "/3"])
+    _listing, first, second, third = nm.bus.calls
+
+    nm.bus.reply(third, wifi_profile(b"cafe", "cafe 2"))
+    nm.bus.reply(second, None)
+    done.assert_not_called()
+    nm.bus.reply(first, wifi_profile(b"cafe", "cafe"))
+
+    done.assert_called_once_with()
+    assert [c["id"] for c in nm.saved_wifi[b"cafe"]] == ["cafe", "cafe 2"]
+
+
+@pytest.mark.parametrize("listing", [None, []])
+def test_no_saved_profiles_still_answers(nm, listing):
+    nm.saved_wifi = {b"gone": []}
+    done = mock.MagicMock()
+    nm.reload_saved(done)
+    nm.bus.reply(nm.bus.calls[0], listing)
+    done.assert_called_once_with()
+    assert nm.saved_wifi == {}
+
+
+def test_a_silent_networkmanager_is_reported(nm):
+    done = mock.MagicMock()
+    nm.snapshot(done)
+    nm.bus.reply(nm.bus.calls[0], None)
+    snap, = done.call_args.args
+    assert not snap["ok"]
+
+
+@pytest.fixture
+def bt(backend):
+    return backend.Bluetooth(FakeBus(backend.GLib.Error), mock.MagicMock())
+
+
+def test_bluetooth_answers_at_once_while_bluetoothd_is_down(bt):
+    done = mock.MagicMock()
+    bt.snapshot(done)
+    snap, = done.call_args.args
+    assert snap["adapter"] is None
+    assert bt.bus.calls == []
+
+
+def test_bluetoothd_exiting_during_a_read(bt):
+    done = mock.MagicMock()
+    bt._appeared()
+    bt.snapshot(done)
+    bt._vanished()
+    bt.bus.reply(bt.bus.calls[0], None)
+    snap, = done.call_args.args
+    assert not snap["running"]
+
+
 PSK = 0x100
 EAP = 0x200
 SAE = 0x400
@@ -190,8 +333,8 @@ OWE_TM = 0x1000
     (0, 0, 1, ("enterprise", "WEP")),
     (0, 0, 0, ("open", "Open")),
 ])
-def test_ap_security(cc, rsn, wpa, flags, expected):
-    assert cc.ap_security({"rsn": rsn, "wpa": wpa, "flags": flags}) == expected
+def test_ap_security(backend, rsn, wpa, flags, expected):
+    assert backend.ap_security({"rsn": rsn, "wpa": wpa, "flags": flags}) == expected
 
 
 @pytest.mark.parametrize("rsn, psk, security", [
@@ -201,10 +344,10 @@ def test_ap_security(cc, rsn, wpa, flags, expected):
     (OWE, None, {"key-mgmt": "owe"}),
     (0, None, None),
 ])
-def test_new_profile_key_management(cc, panel, rsn, psk, security):
+def test_new_profile_key_management(backend, panel, rsn, psk, security):
     panel.snap = {"wifi_dev": {"path": "/dev/1"}}
     ap = {"ssid": "cafe", "ssid_raw": b"cafe", "path": "/ap/1",
-          "security": cc.ap_security({"rsn": rsn, "wpa": 0, "flags": 0})}
+          "security": backend.ap_security({"rsn": rsn, "wpa": 0, "flags": 0})}
 
     panel._connect_new(ap, psk)
 
@@ -213,7 +356,7 @@ def test_new_profile_key_management(cc, panel, rsn, psk, security):
 
 
 @pytest.fixture
-def commands(cc):
+def commands(backend):
     """Every command spawned, paired with a function that ends it."""
     spawned = []
 
@@ -223,7 +366,7 @@ def commands(cc):
             (argv, lambda: done(proc, None, *args)))
         return proc
 
-    cc.Gio.Subprocess.new = spawn
+    backend.Gio.Subprocess.new = spawn
     return spawned
 
 
@@ -236,8 +379,8 @@ def drain(commands):
     return ran
 
 
-def test_mute_and_output_switch_survive_a_volume_drag(cc, commands):
-    audio = cc.Audio()
+def test_mute_and_output_switch_survive_a_volume_drag(backend, commands):
+    audio = backend.Audio()
     audio.sinks = [{"id": 7}, {"id": 8}]
     audio.set_volume(0.1)
     audio.set_volume(0.2)
@@ -254,19 +397,19 @@ def test_mute_and_output_switch_survive_a_volume_drag(cc, commands):
     ]
 
 
-def test_mute_is_absolute(cc, commands):
-    audio = cc.Audio()
+def test_mute_is_absolute(backend, commands):
+    audio = backend.Audio()
     audio.set_volume(0.5)
     audio.toggle_mute()
     audio.toggle_mute()
     assert drain(commands)[1:] == [["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]]
 
 
-def test_a_hung_wpctl_is_killed(cc, commands, tmp_path):
+def test_a_hung_wpctl_is_killed(backend, commands, tmp_path):
     hung = tmp_path / "wpctl"
     hung.write_text("#!/bin/sh\nexec sleep 60\n")
     hung.chmod(0o755)
-    cc.Audio().set_volume(0.5)
+    backend.Audio().set_volume(0.5)
     argv, _finish = commands[0]
     env = dict(os.environ, PATH="%s:%s" % (tmp_path, os.environ["PATH"]))
     assert subprocess.run(argv, env=env, timeout=10).returncode != 0
@@ -291,7 +434,7 @@ def launch(request, tmp_path):
 
     def run(*args, **options):
         proc = subprocess.Popen(
-            [sys.executable, str(SWAY / request.param), *args], env=env, **options)
+            [sys.executable, str(run.script), *args], env=env, **options)
         procs.append(proc)
         return proc
 
@@ -302,6 +445,8 @@ def launch(request, tmp_path):
             time.sleep(0.01)
 
     run.name = request.param
+    run.env = env
+    run.script = fake_gtk.SWAY / request.param
     run.started = started
     run.wait_until_importing_gtk = wait_until_importing_gtk
     yield run
@@ -352,3 +497,24 @@ def test_a_stale_pidfile_does_not_signal_whoever_has_the_pid_now(launch, tmp_pat
     finally:
         bystander.kill()
         bystander.wait()
+
+
+def test_a_packaged_panel_starts_from_its_link(launch, tmp_path):
+    """Packages link one script into a content directory nothing can write to."""
+    content = tmp_path / "content"
+    shutil.copytree(fake_gtk.SWAY, content,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    link = tmp_path / "bin" / launch.name
+    link.parent.mkdir()
+    link.symlink_to(content / launch.name)
+    launch.script = link
+    launch.env.pop("PYTHONDONTWRITEBYTECODE", None)
+    (content / "panels").chmod(0o555)
+    try:
+        server = launch("--server")
+        launch.wait_until_importing_gtk()
+        assert launch().wait(timeout=5) == 0
+        assert server.poll() is None
+        assert launch.started.read_text() == "x"
+    finally:
+        (content / "panels").chmod(0o755)

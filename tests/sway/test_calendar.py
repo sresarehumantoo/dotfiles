@@ -1,51 +1,12 @@
-import sys
-import types
-from pathlib import Path
 from unittest import mock
 
+import fake_gtk
 import pytest
-
-SCRIPT = Path(__file__).resolve().parents[2] / "config" / "sway" / "sway-calendar"
-
-
-class FakeGLib:
-    def __init__(self):
-        self.timers = {}
-        self._ids = 0
-
-    def timeout_add(self, _ms, callback):
-        self._ids += 1
-        self.timers[self._ids] = callback
-        return self._ids
-
-    def source_remove(self, source):
-        del self.timers[source]
-
-
-class FakeWindow:
-    visible = False
-
-    def show_all(self):
-        self.visible = True
-
-    def hide(self):
-        self.visible = False
-
-    def get_visible(self):
-        return self.visible
 
 
 @pytest.fixture
 def cal():
-    gtk = mock.MagicMock(Window=FakeWindow)
-    repository = mock.MagicMock(GLib=FakeGLib(), Gtk=gtk)
-    repository.Gdk.ModifierType.SHIFT_MASK = 1
-    module = types.ModuleType("sway_calendar")
-    module.__file__ = str(SCRIPT)
-    with mock.patch.dict(
-            sys.modules, {"gi": mock.MagicMock(), "gi.repository": repository}):
-        exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), module.__dict__)
-    return module
+    return fake_gtk.load("calendar_ui")
 
 
 @pytest.fixture
@@ -53,6 +14,9 @@ def window(cal):
     w = cal.Calendar.__new__(cal.Calendar)
     w.redraw = mock.MagicMock()
     w.flip_month = mock.MagicMock()
+    w.fade = mock.MagicMock()
+    w.panel = mock.MagicMock()
+    w._closing = False
     w._focus_armed = False
     w._focus_timer = 0
     w._scrolled = 0.0
@@ -107,23 +71,68 @@ def test_virtual_pointer_without_notches_scrolls(cal, window):
     assert flips(window) == [1, 2]
 
 
+def close(cal, window):
+    """Close it and let the fade finish."""
+    window.toggle_visible()
+    source, = cal.GLib.pending(window._finish_hide)
+    _ms, finish, _args = cal.GLib.timers.pop(source)
+    finish()
+
+
 def test_reopening_starts_a_fresh_scroll(cal, window):
+    window.toggle_visible()
     window._on_scroll(window, scroll(cal, "SMOOTH", "TOUCHPAD", 0.75))
+    close(cal, window)
     window.toggle_visible()
     window._on_scroll(window, scroll(cal, "SMOOTH", "TOUCHPAD", 0.75))
     assert flips(window) == []
 
 
+def test_closing_fades_out_before_hiding(cal, window):
+    window.toggle_visible()
+    window.fade.set_reveal_child.assert_called_with(True)
+
+    window.toggle_visible()
+    window.fade.set_reveal_child.assert_called_with(False)
+    assert window.get_visible()
+    (ms, finish, _args), = cal.GLib.timers.values()
+    assert ms == 180
+
+    finish()
+    assert not window.get_visible()
+
+
+def test_a_click_during_the_fade_out_reopens(cal, window):
+    window.toggle_visible()
+    window.toggle_visible()
+    source, = cal.GLib.pending(window._finish_hide)
+    window.toggle_visible()
+    cal.GLib.timers.pop(source)[1]()
+    assert window.is_open()
+    window.fade.set_reveal_child.assert_called_with(True)
+
+
+@pytest.mark.parametrize("x, open_after", [(850, True), (100, False)])
+def test_only_a_click_outside_dismisses(cal, window, x, open_after):
+    # The panel's own allocation is relative to the revealer, so it says 0, 0.
+    window.panel.get_allocation.return_value = mock.MagicMock(
+        x=0, y=0, width=300, height=300)
+    window.panel.translate_coordinates.return_value = (800, 0)
+    window.toggle_visible()
+    window._on_button_press(window, mock.MagicMock(x=x, y=50))
+    assert window.is_open() == open_after
+
+
 def test_reopening_restarts_the_focus_guard(cal, window):
     window.toggle_visible()
-    window.toggle_visible()
+    close(cal, window)
     window.toggle_visible()
     assert len(cal.GLib.timers) == 1
 
-    (source, arm), = cal.GLib.timers.items()
-    del cal.GLib.timers[source]
+    source, = cal.GLib.pending(window._arm_focus_close)
+    _ms, arm, _args = cal.GLib.timers.pop(source)
     arm()
     assert window._focus_armed
-    window.toggle_visible()
+    close(cal, window)
     window.toggle_visible()
     assert not window._focus_armed

@@ -536,14 +536,32 @@ access point and every active connection. Measured on this box:
 | `GetManagedObjects`, 103 objects | 16.6 ms (78 ms cold, once) |
 
 The first scales with the **number of access points**, so a cafe with 40 of them
-costs ~110 ms of frozen UI per refresh; the second scales with total object count
-and barely moves. It is also atomic, so the AP list and the active-connection
+costs ~110 ms per refresh; the second scales with total object count and barely
+moves. It is also atomic, so the AP list and the active-connection
 list can never disagree about what is connected.
 
 **Saved profiles are the exception and are cached.** Their settings are not
 properties (each needs its own `GetSettings`, ~65 ms for the 25 profiles here),
-so the map is built once at startup, while the server is hidden and nobody is
-waiting, and rebuilt on `NewConnection` / `ConnectionRemoved`.
+so the map is read at startup, on every open, and on `NewConnection` /
+`ConnectionRemoved`.
+
+### The panel opens before NetworkManager answers
+
+Every read is asynchronous, BlueZ's included. A click maps the panel with the
+last known state and each section is redrawn when its answer arrives. When the
+reads were synchronous, the saved profiles and both snapshots had to finish
+before the first frame, and a daemon that was slow to answer froze the panel for
+as long, up to the 4 s D-Bus timeout per call.
+
+Three rules keep late answers harmless, the first two in `Reader`
+(`panels/backend.py`):
+
+- **One read at a time.** Asking again while one is out repeats it afterwards, so
+  answers cannot overtake each other and a slow daemon still gets drawn.
+- **Flipping the Wi-Fi switch discards the read that is out.** Its answer predates
+  the change and would flip the switch back for a moment.
+- **The scan on opening waits for the first answer**, which names the Wi-Fi device
+  as it is now, and is skipped if the panel has closed by then.
 
 ### ⚠ `DeviceType` is the only safe filter, and both obvious alternatives are wrong
 
@@ -820,14 +838,16 @@ writes sysfs directly (~0.1 ms against `brightnessctl`'s ~16 ms fork);
 together. A floor rather than 0 because a fully dark panel is indistinguishable
 from the laptop being off, with no on-screen way back.
 
-### It fades in, on the control center's numbers
+### Both panels fade, on swaync's numbers
 
-180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box. None of
-those are new decisions; `config/sway/swaync-cc-fade.patch` already settled them
-for the control center, and two panels on one desktop appearing at different
-speeds reads as one of them being broken. That patch's reasoning carries over
-unchanged: this fires every time the panel opens, and 400 ms of fade on something
-you opened *in order to click* reads as lag rather than polish.
+180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box. The
+calendar and this panel share the code (`LayerPanel` in
+`panels/layer_shell.py`). None of those are new decisions;
+`config/sway/swaync-cc-fade.patch` already settled them for swaync, and two
+panels on one desktop appearing at different speeds reads as one of them being
+broken. That patch's reasoning carries over unchanged: this fires every time the
+panel opens, and 400 ms of fade on something you opened *in order to click* reads
+as lag rather than polish.
 
 ⚠ **A revealer, not `set_opacity`.** Window opacity is an X11 facility and does
 nothing to a Wayland surface. The revealer also honors `gtk-enable-animations`
@@ -870,12 +890,15 @@ lesson, not a new one.
 > panel then dismisses on *nothing at all* and looks fixed while being broken in
 > the opposite direction.
 >
-> `sway-calendar` does `self.add(root)` with no revealer in between, so its
-> identical-looking hit test is correct and must not be "fixed" to match. The
-> rule is not "use the allocation" or "use translate_coordinates"; it is **both
-> sides of the comparison must be in one coordinate space**, and inserting any
-> windowed widget (a `Gtk.Revealer`, a `Gtk.ScrolledWindow`, a `Gtk.EventBox`)
-> above the panel changes which space its allocation is in.
+> The rule is not "use the allocation" or "use translate_coordinates"; it is
+> **both sides of the comparison must be in one coordinate space**, and inserting
+> any windowed widget (a `Gtk.Revealer`, a `Gtk.ScrolledWindow`, a
+> `Gtk.EventBox`) above the panel changes which space its allocation is in.
+
+⚠ **The revealer also clips to its own window, which cut off the CSS drop
+shadow.** `SHADOW_MARGIN` keeps enough room inside it: at 48 the edge of the 36px
+blur still showed as a line, at 72 the calendar renders exactly as it did
+without a revealer.
 
 ### The control center's wifi button opens this, not the editor
 
@@ -946,6 +969,21 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
 
 ### Where the pieces live
 
+- `config/sway/sway-controlcenter` and `config/sway/sway-calendar` only decide
+  whether they are a click or the server. The rest is the `config/sway/panels`
+  package:
+
+  | Module | Holds |
+  |---|---|
+  | `server.py` | the lock, the pidfile and the click; standard library only |
+  | `layer_shell.py` | the surface, fade, dismissal and respawn both panels share |
+  | `backend.py` | NetworkManager, BlueZ, audio and backlight; no GTK |
+  | `controlcenter_ui.py`, `calendar_ui.py` | the two windows |
+
+  Only the two scripts are linked into `~/.local/bin`. Python puts the directory
+  of the script's *resolved* path on `sys.path`, which is how a linked script
+  finds the package. A packaged install keeps it in a read-only directory with no
+  `__pycache__`; that costs a click a few ms.
 - Resident server, started hidden from `exec_always` in `config/sway/config`.
   `--server` takes a lock on its pidfile and declines to become a second instance,
   which is what makes it safe under `swaymsg reload`. ⚠ No `pgrep` guard, for the
@@ -959,7 +997,7 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
   and is `shadows disable`, for the reason `sway-calendar` is: the surface spans
   the whole usable area (so a click outside can dismiss it), so a compositor
   shadow draws a full-width band under the bar rather than anything around the
-  panel. The rounding and the shadow both come from CSS in the script.
+  panel. The rounding and the shadow both come from CSS in `controlcenter_ui.py`.
 - `SWAY_CC_DEBUG=1` traces the events a screenshot cannot show: a panel
   that hid itself and one that never mapped look identical.
 
@@ -986,7 +1024,7 @@ so user `0` is a real `5%`: dim but visibly lit. Both paths implement it:
 | swaync panel slider | yes (`min`) | user scale; see below |
 
 > The floor is written in **three** places: `FLOOR` in `config/sway/sway-brightness`,
-> `BRIGHTNESS_MIN` in `sway-controlcenter`, and `widget-config.backlight.min` in
+> `BRIGHTNESS_MIN` in `config/sway/panels/backend.py`, and `widget-config.backlight.min` in
 > `config/swaync/config.json`. **Change one and you must change all three**, or
 > the keys and the sliders will disagree about where the bottom is.
 
@@ -2921,22 +2959,29 @@ is therefore built once by a resident server (autostarted from
 `config/sway/config`, the same shape as `swayosd-server`) and a click just signals
 it: **SIGUSR1 toggles visibility**.
 
-Measured after: **~58-65ms** per click, and the server costs ~55 MB RSS resident.
+The server costs ~55 MB RSS resident. A click costs little more than starting
+Python (medians of 60 interleaved runs):
+
+| | before the split | after |
+|---|---|---|
+| `python3 -c pass` | 16 ms | 16 ms |
+| `sway-controlcenter` | 43 ms | 21 ms |
+| `sway-calendar` | 30 ms | 22 ms |
+
+The difference is compilation: Python never caches the bytecode of the script it
+is given, so each click used to compile a whole panel in order to skip it.
 
 > [!CAUTION]
-> **The client path must not import GTK, and defining helpers above `import gi`
-> does not achieve that.** Module-level imports run at exec time, before `main()`
-> is entered, so the first version of this optimization put the dispatch inside
-> `main()` and measured **~280ms per click**, i.e. no better than spawning a fresh
-> calendar. The dispatch itself has to run at module level, above the import:
+> **The click must not import GTK.** The first version of this optimization
+> reached the dispatch only after `import gi` and measured **~280ms per click**,
+> i.e. no better than spawning a fresh calendar. So the scripts import nothing but
+> `panels/server.py` until they know they are the server:
 >
 > ```python
-> if __name__ == "__main__":
->     _rc = client_fast_path(sys.argv[1:])
->     if _rc is not None:
->         sys.exit(_rc)
->
-> import gi  # noqa: E402
+> code = server.client_fast_path("sway-calendar", __doc__, sys.argv[1:])
+> if code is None:
+>     from panels import calendar_ui
+>     code = calendar_ui.main(__file__)
 > ```
 >
 > `--help` and the duplicate-`--server` decline are handled there too, so neither
@@ -2944,9 +2989,9 @@ Measured after: **~58-65ms** per click, and the server costs ~55 MB RSS resident
 
 Consequences worth knowing:
 
-- **Escape and focus-loss now `hide()`, they do not quit**: quitting would throw
+- **Escape and focus-loss hide the window, they do not quit**: quitting would throw
   away the pre-built window that makes the next click instant.
-- **`toggle_visible()` re-derives today and re-arms the focus guard on every
+- **`show_panel()` re-derives today and re-arms the focus guard on every
   show.** A resident server easily outlives midnight, which would otherwise leave
   the cached `self.today` highlighting yesterday; and the post-map focus-out churn
   happens on *every* map, not just the first, so an un-rearmed guard would dismiss
