@@ -358,10 +358,10 @@ CI runs on every push and pull request to `main`, and on manual dispatch, via Gi
 
 | Job | Checks |
 |-----|--------|
-| `go` | `gofmt -s` formatting (`make fmt-check`), `go vet` (`make lint`), the decoupling guard (`make check-decoupling`), build (`make build`), the full test suite (`make test`), and the suite again under the race detector (`make test-race`). The Go version tracks `go.mod`. |
+| `go` | `gofmt -s` formatting (`make fmt-check`), `go vet` (`make lint`), the decoupling guard (`make check-decoupling`), build (`make build`), the full test suite (`make test`), the suite again under the race detector (`make test-race`), and the pytest suite of the Python helpers in `config/sway/` (`make test-sway`). The Go version tracks `go.mod`. |
 | `go-macos` | Builds `dfinstall` and runs `make test` on `macos-latest`, then checks that `bootstrap/macos-setup.sh` parses and runs `--help` under the stock `/bin/bash` 3.2. |
 | `goreleaser` | `goreleaser check`, so a broken `.goreleaser.yaml` fails here rather than on the next tag, then a snapshot release and `scripts/release/verify-content.sh`: the content tarball and each `.deb` must hold exactly the files their stamp lists, with its digests and modes, all owned by root, and each `.deb` must recommend git rather than depend on it. |
-| `shellcheck` | Lints `config/devtools/`, `bootstrap/` and `scripts/`, one step each, via [`ludeeus/action-shellcheck`](https://github.com/ludeeus/action-shellcheck) with `-x --source-path=SCRIPTDIR` so the dynamic `_lib.sh` source resolves. Any finding fails the job, a `note` included, and each step scans its whole directory rather than the diff. `make ci` does not run it. |
+| `shellcheck` | Lints `config/devtools/`, `bootstrap/` and `scripts/`, one step each, via [`ludeeus/action-shellcheck`](https://github.com/ludeeus/action-shellcheck) with `-x --source-path=SCRIPTDIR` so the dynamic `_lib.sh` source resolves. Any finding fails the job, a `note` included, and each step scans its whole directory rather than the diff. A fourth step runs `shellcheck -x` on every file in `config/sway/` with a shell shebang, so a new script there needs no entry. `make ci` does not run it. |
 
 The `main` branch is protected: `go`, `go-macos` and `shellcheck` must pass before a pull request can merge.
 

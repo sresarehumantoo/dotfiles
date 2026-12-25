@@ -387,7 +387,7 @@ make ci       # everything CI's Go job runs
 make          # list every target
 ```
 
-`make ci` does not run ShellCheck, which CI also does over `config/devtools/`, `bootstrap/` and `scripts/`. `main` is protected, and pull requests go to it.
+`make ci` needs pytest for the sway helpers (`make test-sway`). It does not run ShellCheck, which CI also does over `config/devtools/`, `bootstrap/`, `scripts/` and the shell scripts in `config/sway/`. `main` is protected, and pull requests go to it.
 
 The [build guide](docs/building.md) covers building without Make, version stamping, releases, testing (including the Docker e2e scenarios and the corporate-network lab), the project layout, and CI. The [contributing guide](docs/contributing.md) covers adding a module or script and the conventions they follow.
 
