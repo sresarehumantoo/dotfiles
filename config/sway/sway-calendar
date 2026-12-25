@@ -70,6 +70,7 @@ Everything else (day and month names) IS locale-aware, via setlocale below.
 """
 import calendar
 import datetime as dt
+import fcntl
 import locale
 import os
 import signal
@@ -102,32 +103,40 @@ PIDFILE = os.path.join(
     "sway-calendar.pid")
 
 
-def server_pid():
-    """PID of the live server, or None. A stale pidfile reads as None."""
+_lock = None   # held for as long as this process is the server
+
+
+def claim_server():
+    """Take the server lock. False if another process already holds it.
+
+    The lock decides who the server is. The pid in the file only says whom to
+    signal, so a stale file is harmless and nothing ever removes it.
+    """
+    global _lock
+    try:
+        _lock = open(PIDFILE, "ab", buffering=0)
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # SIGUSR1 kills by default, and a click can land before main() has
+        # installed the handler.
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+        _lock.truncate(0)
+        _lock.write(str(os.getpid()).encode())
+    except BlockingIOError:
+        return False
+    except OSError:
+        # No toggle, but the calendar still works. Holding the lock without a pid
+        # would leave clicks with nobody to signal, so let it go.
+        _lock = None
+    return True
+
+
+def signal_server():
+    """Toggle the panel in the process that holds the lock."""
     try:
         with open(PIDFILE) as f:
-            pid = int(f.read().strip())
+            os.kill(int(f.read()), signal.SIGUSR1)
     except (OSError, ValueError):
-        return None
-    if pid == os.getpid():
-        return None
-    try:
-        os.kill(pid, 0)  # probe only
-    except OSError:
-        return None      # stale: crash, or a reboot that left the file behind
-    return pid
-
-
-def signal_server(sig):
-    """Send `sig` to the resident server. True if it was delivered."""
-    pid = server_pid()
-    if pid is None:
-        return False
-    try:
-        os.kill(pid, sig)
-        return True
-    except OSError:
-        return False
+        pass  # it is still starting and has not written its pid
 
 
 def client_fast_path(argv):
@@ -143,13 +152,13 @@ def client_fast_path(argv):
     if any(a in ("-h", "--help") for a in argv):
         print(__doc__.strip())
         return 0
-    if "--server" in argv:
-        # Decline to become a second resident server. Cheap here, and it means a
-        # `swaymsg reload` costs a Python startup rather than a whole GTK init.
-        return 0 if server_pid() is not None else None
-    if signal_server(signal.SIGUSR1):
-        return 0  # the click path, in ~35ms
-    return None   # no server running — fall through and become one
+    if claim_server():
+        return None  # no server running: fall through and become one
+    # Declining to become a second resident server is cheap here, and it means a
+    # `swaymsg reload` costs a Python startup rather than a whole GTK init.
+    if "--server" not in argv:
+        signal_server()  # the click path, in ~35ms
+    return 0
 
 
 if __name__ == "__main__":
@@ -222,11 +231,10 @@ FOCUS_ARM_MS = 500
 # entire reason the server exists.
 #
 # So a destroy in server mode is not a reason to exit, it is a reason to come
-# back. `execv` KEEPS THE PID, and that is what makes the return trip safe: the
-# pidfile still names us, `server_pid()` returns None for our own pid, and the
-# fresh image therefore declines the `--server` fast path and becomes the
-# server again. It comes up HIDDEN, which is right -- the surface it had been
-# showing was on an output that no longer exists.
+# back. `execv` closes the server lock and the fresh image takes it again. If a
+# click got there first, that process is the server now and this one exits. It
+# comes up HIDDEN, which is right -- the surface it had been showing was on an
+# output that no longer exists.
 #
 # ⚠ THIS CANNOT LOOP. `--server` maps no surface at all until the first
 # SIGUSR1, so immediately after a respawn there is nothing for the compositor
@@ -245,6 +253,9 @@ def _on_window_destroy(_w):
     if _QUITTING or _RESPAWN_ANCHOR is None:
         Gtk.main_quit()
         return
+    # exec resets a handled signal to its default but keeps an ignored one, so a
+    # click during the respawn cannot kill it.
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     try:
         os.execv(sys.executable,
                  [sys.executable, _SELF, "--server", "--anchor", _RESPAWN_ANCHOR])
@@ -439,6 +450,8 @@ class Calendar(Gtk.Window):
         self.set_resizable(False)
         self.anchor = anchor
         self._focus_armed = False
+        self._scrolled = 0.0   # smooth travel not yet worth a flip
+        self._notch_time = None
 
         self.today = dt.date.today()
         self.selected = self.today
@@ -538,7 +551,7 @@ class Calendar(Gtk.Window):
         # Hence a short arming delay: ignore focus events during the startup
         # churn, then behave normally. After the user has clicked the calendar
         # once, clicking away dismisses it as expected.
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self.connect("focus-out-event", self._on_focus_out)
         self.connect("destroy", _on_window_destroy)
 
@@ -578,11 +591,15 @@ class Calendar(Gtk.Window):
         # this the second and later opens would inherit an already-armed flag and
         # die on the same spurious post-map focus-out the first open dodged.
         self._focus_armed = False
-        GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
+        self._scrolled = 0.0
+        if self._focus_timer:
+            GLib.source_remove(self._focus_timer)
+        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
         self.show_all()
 
     # -- focus ------------------------------------------------------------
     def _arm_focus_close(self):
+        self._focus_timer = 0
         self._focus_armed = True
         return False  # one-shot
 
@@ -643,15 +660,23 @@ class Calendar(Gtk.Window):
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         direction = event.direction
         if direction == Gdk.ScrollDirection.SMOOTH:
-            # Touchpads deliver SMOOTH with deltas; a tiny dy is noise, not a flip.
-            _, _, dy = event.get_scroll_deltas()
-            if abs(dy) < 0.1:
+            # GTK sends a wheel notch twice, as UP/DOWN and then as a smooth 1.5
+            # with the same timestamp.
+            if event.time == self._notch_time:
+                self._notch_time = None
                 return True
-            step = 1 if dy > 0 else -1
+            _, _, dy = event.get_scroll_deltas()
+            self._scrolled += dy
+            step = int(self._scrolled)
+            if not step:
+                return True
+            self._scrolled -= step
         elif direction == Gdk.ScrollDirection.DOWN:
             step = 1
+            self._notch_time = event.time
         elif direction == Gdk.ScrollDirection.UP:
             step = -1
+            self._notch_time = event.time
         else:
             return False
         self.flip_year(step) if shift else self.flip_month(step)
@@ -783,35 +808,16 @@ def main():
     if show_now:
         win.show_all()
 
-    try:
-        with open(PIDFILE, "w") as f:
-            f.write(str(os.getpid()))
-    except OSError:
-        pass  # no toggle, but the calendar still works — do not fail on this
-
     # SIGUSR1 = "the clock was clicked": toggle visibility. This is the whole
     # point of the resident server — the work already happened, so this costs a
     # frame instead of 366ms.
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1,
                          lambda *_a: (win.toggle_visible(), True)[1])
-    # Quit cleanly on SIGTERM rather than letting the default disposition kill the
-    # interpreter outright, so the finally below runs and no pidfile is left
-    # behind. GLib's unix_signal_add is the safe route: it defers to the main loop
-    # instead of running Python inside a signal handler.
+    # GLib's unix_signal_add defers to the main loop instead of running Python
+    # inside a signal handler.
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, _on_sigterm)
 
-    try:
-        Gtk.main()
-    finally:
-        # Leave no pidfile behind, or the next click signals a dead pid. A stale
-        # one is survivable (server_pid probes with signal 0) but a clean exit
-        # should not rely on that.
-        try:
-            with open(PIDFILE) as f:
-                if int(f.read().strip()) == os.getpid():
-                    os.unlink(PIDFILE)
-        except (OSError, ValueError):
-            pass
+    Gtk.main()
     return 0
 
 
