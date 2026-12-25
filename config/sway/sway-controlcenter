@@ -64,9 +64,12 @@ Keys:
     Enter           in the password field, connect
     Tab / arrows    move between rows (ordinary GTK focus)
 """
+import os
 import sys
 
-from panels import server
+# Python does this itself, unless PYTHONSAFEPATH is set.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from panels import server  # noqa: E402
 
 if __name__ == "__main__":
     code = server.client_fast_path("sway-controlcenter", __doc__, sys.argv[1:])

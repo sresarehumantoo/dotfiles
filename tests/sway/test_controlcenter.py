@@ -499,6 +499,12 @@ def test_a_stale_pidfile_does_not_signal_whoever_has_the_pid_now(launch, tmp_pat
         bystander.wait()
 
 
+def test_a_panel_starts_with_a_safe_path(launch):
+    launch.env["PYTHONSAFEPATH"] = "1"
+    launch("--server")
+    launch.wait_until_importing_gtk()
+
+
 def test_a_packaged_panel_starts_from_its_link(launch, tmp_path):
     """Packages link one script into a content directory nothing can write to."""
     content = tmp_path / "content"
