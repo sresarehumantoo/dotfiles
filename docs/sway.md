@@ -1813,8 +1813,10 @@ still lists and handing the focus keys back. `restore()` has to move the focus t
 rebuild the row in order, and puts it back where it was at the end, which also
 keeps the shown window focused when you leave with `$mod+m`.
 
-Only one daemon runs because it holds an `flock` on
-`$XDG_RUNTIME_DIR/sway-monocle/server.lock`. The kernel releases it when the
+Only one daemon runs per sway because it holds an `flock` on `server.lock` in
+`$XDG_RUNTIME_DIR/sway-monocle/<name of the sway socket>/`, next to the state file.
+Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
+second would have no daemon. The kernel releases the lock when the
 process ends, however it ends, so the file staying behind means nothing. The pid
 inside is there for a human who wants to stop it.
 

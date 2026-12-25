@@ -525,11 +525,18 @@ def test_second_daemon_exits_and_leaves_the_state_alone(monocle, sway, serve):
     assert monocle.read_state()["1"]["order"] == [1, 2]
 
 
-def test_daemon_from_before_the_lock_cannot_take_it_away_by_removing_its_pidfile(
-        monocle, sway, serve):
-    pidfile = os.path.join(monocle.runtime_dir(), "server.pid")
-    open(pidfile, "w").close()
+def test_sessions_sharing_a_runtime_dir_each_have_a_daemon_and_a_state(
+        monocle, sway, serve, monkeypatch):
     sway.open(1)
     sway.open(2)
-    serve(lambda: monocle.enable("1"), lambda: os.unlink(pidfile), monocle.serve)
+    seen = []
+
+    def other_session():
+        monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.2.sock")
+        serve(lambda: seen.append(monocle.read_state()))
+        monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.1.sock")
+
+    monkeypatch.setenv("SWAYSOCK", "/run/user/1000/sway-ipc.1000.1.sock")
+    serve(lambda: monocle.enable("1"), other_session)
+    assert seen == [{}]
     assert monocle.read_state()["1"]["order"] == [1, 2]
