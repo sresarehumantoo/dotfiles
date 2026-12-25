@@ -1,187 +1,35 @@
-// waybar — managed by dfinstall (modules/sway.go), linked to ~/.config/waybar/config
-//
-// jsonc: // comments are allowed, trailing commas are not.
-// Reload after editing:  pkill -SIGUSR2 waybar
-//
-// Layout is "floating islands": the bar window itself is transparent and
-// inset from the screen edge (margin-*), and each of the three module boxes
-// paints its own rounded pill in style.css. Anything that changes the pill
-// geometry lives in the CSS, not here — the only geometry this file owns is
-// the exclusive zone (height + margins) sway reserves at the top of the
-// screen. Keep `height` >= pill height + margin-top or the pills get clipped.
-//
-// ⚠ The icons below are literal Nerd Font glyphs in the Material Design
-// private-use plane (U+F0000+). They are invisible in most diffs and easy to
-// destroy: an earlier edit silently stripped every one of them and the bar ran
-// icon-less until someone noticed. If you edit this file with a tool that is
-// not UTF-8 clean, re-check with:
-//     python3 -c "print([hex(ord(c)) for c in open('config').read() if ord(c)>0xF0000])"
-// A healthy file has 30+ hits. Glyph names are Nerd Fonts' own (md-volume_high
-// etc.) and can be resolved from the font's post table if they need rebuilding.
+// The icons are private-use glyphs (U+F0000 and up): an editor that is not UTF-8 clean drops them.
+// ~/.local/bin is not on the PATH waybar gets, so its programs are written $HOME/.local/bin/<name>.
 {
     "layer": "top",
     "position": "top",
+    // Windows start below height plus both vertical margins, so 52 px down.
     "height": 40,
     "margin-top": 6,
-    // ⚠ MATCHES margin-top, AND IT IS NOT COSMETIC — it is what stops a window
-    // sitting against the bar. waybar's exclusive zone is
-    // height + margin-top + margin-bottom, so this is the only lever that
-    // moves where windows START; the pill's own CSS margin cannot, because it
-    // is inside a surface whose size sway has already reserved.
-    //
-    // Measured before: 9px of air above the pill (6 here + the pill's 3px CSS
-    // margin) against 3px below it, so the row sat visibly high in its own bar
-    // and a window butted straight up against it. 6 here makes it 9 and 9.
-    //
-    // ⚠ THIS margin-bottom IS PART OF THE EXCLUSIVE ZONE, which is therefore
-    // height 40 + margin-top 6 + margin-bottom 6 = 52, NOT 46. Omitting this
-    // term is a mistake that has now been made twice, in swaync's
-    // control-center-margin-top and in sway-calendar's GAP, and it put both
-    // panels several pixels below the window they sit beside. Anything deriving
-    // a layer surface's position must count it.
-    //
-    // ⚠ Changing this MOVES EVERY WINDOW DOWN. Keep it in step with margin-top
-    // rather than tuning it alone, or the bar drifts off-center in its own zone.
     "margin-bottom": 6,
     "margin-left": 10,
     "margin-right": 10,
-    // 0: gaps between modules come from CSS padding so the pill backgrounds
-    // stay flush. A non-zero value here punches transparent slots through them.
+    // Anything else cuts transparent gaps through the pills.
     "spacing": 0,
 
-    // ⚠ NINE custom modules, not `sway/workspaces` — see config/sway/sway-workspaces
-    // for why the built-in module cannot do this. Each digit is its own GTK
-    // widget so it keeps a rounded chip and its own click target; a single
-    // Pango-markup module would have had neither.
     "modules-left":   ["custom/ws1", "custom/ws2", "custom/ws3", "custom/ws4",
                        "custom/ws5", "custom/ws6", "custom/ws7", "custom/ws8",
                        "custom/ws9", "sway/mode"],
-    // ⚠ THE CLOCK IS THE CENTER MODULE, and `sway/window` is GONE — the window
-    // title is no longer displayed anywhere on this desktop. That is the point
-    // (a centerd clock, macOS/GNOME-style) but it has one consequence worth
-    // knowing: `default_border`'s comment in config/sway/config used to justify
-    // titlebars-off with "the title is already in waybar's center pill", and
-    // that is no longer true. It has been corrected there.
-    // To get the title back, put "sway/window" in this array — it takes the
-    // center pill and the clock has to move back to modules-right.
     "modules-center": ["clock"],
-    // "tray" is in `group/indicators`, not here — see the tray block below.
-    //
-    // Right-hand order follows the GNOME/macOS status-area model rather than a
-    // dashboard: TRANSIENT indicators first (privacy, media, idle, VPN — each
-    // hides itself entirely when it has nothing to say), then the persistent
-    // status cluster (volume, network, battery), then notifications, clock and
-    // session. Nothing here is a readout you are meant to monitor; the numbers
-    // live in tooltips and the sliders live in the swaync panel behind them.
-    // ⚠ `custom/notification` IS THE LAST ENTRY ON PURPOSE — it is the control
-    // hub, and the hub belongs at the corner. This follows macOS, where the
-    // Control Center glyph sits hard right and everything that is an action
-    // rather than a readout lives behind it. `custom/power` used to hold that
-    // corner; the session actions it opened are already in the swaync panel's
-    // buttons-grid, so the bar entry was a second door to the same room.
-    // ⚠ `group/system` is GONE from here — the cpu/memory/temperature readouts
-    // now live in the control hub, as swaync's `system-stats` widget. That
-    // widget is a LOCAL DELTA (config/sway/swaync-system-stats.patch); if
-    // swaync is ever reinstalled from the Debian package the readouts vanish
-    // with it, and this array is where they come back. The group and its three
-    // child modules are still defined below for exactly that reason.
-    //
-    // `idle_inhibitor` deliberately STAYS. It is not a readout — it is the
-    // thing that actually holds the Wayland zwp_idle_inhibitor object on
-    // waybar's own surface. A swaync button can only run a shell command, and
-    // nothing on PATH holds that object; the nearest shell equivalent (killing
-    // swayidle) would also drop `before-sleep $lock`, so a lid-close suspend
-    // would stop locking the screen. It is one glyph, and it is correct here.
-    // ⚠ TWO GROUPS, AND THAT IS THE WHOLE POINT — see `#indicators` / `#status`
-    // in style.css. `.modules-right` used to paint ONE pill around all of this,
-    // which already gave the GNOME "merged quick-settings pill" look for free;
-    // what it could not do was separate the two KINDS of thing sharing it.
-    // GNOME keeps its privacy/recording indicators visually apart from the
-    // status pill, and so does macOS with its recording dot. Now so does this:
-    // the pill is painted on the groups, not on the container.
     "modules-right":  ["group/indicators", "group/status"],
 
-    // TRANSIENT. Every module here hides itself completely when it has nothing
-    // to say, so this pill is absent from the bar most of the time and appears
-    // only when something is actually happening — a mic is live, media is
-    // playing, a tunnel is up, the bluetooth radio is on, an app has parked
-    // itself in the tray. That is why it is a separate surface: a pill that
-    // comes and goes cannot share a background with one that must not.
-    // ⚠ Do not put an always-visible module in here. It would pin the pill open
-    // permanently and collapse the distinction this group exists to draw.
-    //
-    // `tray` qualifies, but only because sway-tray-filter hides the one item
-    // that would otherwise always be there (nm-applet — see the tray block
-    // below). Measured with an empty registry: waybar's tray widget takes zero
-    // width and this whole pill paints **0 pixels**, so it really does vanish;
-    // with one item registered it fills the pill edge to edge.
+    // Every module in this group must hide itself when idle, or the pill never disappears.
     "group/indicators": {
         "orientation": "horizontal",
         "modules": ["privacy", "mpris", "network#vpn", "bluetooth", "tray"]
     },
 
-    // PERSISTENT. The status cluster plus the control hub — always present, and
-    // always the same width give or take the battery digits. `idle_inhibitor`
-    // lives here rather than with the transients: it is always visible, so by
-    // the rule above it belongs with the things that are.
-    // ⚠ `custom/notification` STAYS LAST — the hub belongs at the corner (see
-    // the note on modules-right ordering above). Folding it into this pill is
-    // deliberate and matches GNOME, where the quick-settings button *is* the
-    // status cluster rather than a separate glyph beside it; every module in
-    // here left-clicks to one of the two panels, per the ONE DESTINATION block
-    // below.
     "group/status": {
         "orientation": "horizontal",
         "modules": ["idle_inhibitor", "pulseaudio", "network", "custom/network", "battery", "custom/notification"]
     },
 
-    // ── The workspace row ──────────────────────────────────────────────────
-    // Driven by the resident `sway-workspaces` server (autostarted from
-    // config/sway/config), which owns the single sway subscription and appends
-    // each slot's state to its own file.
-    //
-    // ⚠ THE EXEC MUST STAY A BARE `tail`. waybar instantiates every module ONCE
-    // PER BAR, so on the dock this is 9 x 3 = 27 processes; anything carrying
-    // its own interpreter gets multiplied by that. `tail` is ~1MB, a Python
-    // subscriber would have been ~10MB — ~300MB of RSS for a status bar.
-    //
-    // ⚠ `-F`, not `-f`: it follows by NAME, so it survives the server
-    // truncating the file and it waits politely if waybar starts first.
-    // `-n1` replays the last line, which is what gives a freshly-started bar
-    // its state instead of nine blanks.
-    //
-    // The `class` field in the server's JSON is what CSS keys off
-    // (.focused / .trail / .visible / .occupied / .empty / .urgent).
-    //
-    // ⚠ THE PATH IS PER-OUTPUT, AND THAT IS THE WHOLE POINT. It used to be a
-    // shared `slot-N.jsonl`, so all three bars painted identical state and the
-    // `.focused` chip lit on every screen at once. With
-    // `hide_edge_borders --i3 smart` (which, per docs/sway.md, already
-    // leaves one window per output with no border cue), that meant nothing on
-    // this desktop said which screen owned the focus — and the focused output
-    // is what decides where sway-calendar and sway-controlcenter open. Now
-    // exactly one bar carries a lit chip: that one.
-    //
-    // ⚠ CLICKING A BAR MOVES FOCUS TO ITS OUTPUT via sway-bar-click on every
-    // panel-opening on-click, given the local waybar carrying
-    // config/sway/waybar-onclick-output.patch (which threads
-    // WAYBAR_OUTPUT_NAME into on-click env — packaged 0.12.0 does not). On the
-    // packaged binary sway-bar-click has no env var to read and reduces to a
-    // plain exec, so the chip goes back to being a readout of where a panel
-    // will open. Update this comment before any change that assumes one shape.
-    //
-    // ⚠ SPELL sway-bar-click AS `$HOME/.local/bin/sway-bar-click`, not as a
-    // bare name. waybar starts under systemd --user with PATH set to
-    // /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin — NO ~/.local/bin — so
-    // `sway-bar-click <cmd>` in on-click resolves to `sh: 1: sway-bar-click:
-    // not found` and every wrapped click silently no-ops. Same trap as GDM
-    // starting sway without a login shell; every other sway-* helper in
-    // config/sway/config already uses the absolute $HOME path for this reason.
-    //
-    // ⚠ `${WAYBAR_OUTPUT_NAME:-any}` — the fallback is deliberate. The server
-    // always writes an `any` set behaving as the focused bar, so if the
-    // variable were ever empty the row degrades to its old global behaviour
-    // instead of tailing a file nobody writes, which is a BLANK ROW.
+    // waybar runs this once per bar, so it is a plain tail. -F survives sway-workspaces truncating the file.
     "custom/ws1": {
         "exec": "tail -n1 -F \"$XDG_RUNTIME_DIR/sway-workspaces/slot-${WAYBAR_OUTPUT_NAME:-any}-1.jsonl\" 2>/dev/null",
         "return-type": "json",
@@ -263,11 +111,6 @@
         "tooltip": false
     },
 
-    // Lights up only while something is actually using the mic, the camera or
-    // capturing the screen — PipeWire-sourced, no dependencies, and invisible
-    // the rest of the time. Worth having on a laptop that leaves the house.
-    // ⚠ This module takes no `format` or `tooltip-format`: it renders its own
-    // icon row, so it is configured through `modules` and sizes instead.
     "privacy": {
         "icon-spacing": 6,
         "icon-size": 14,
@@ -278,18 +121,13 @@
         ]
     },
 
-    // Native MPRIS (libplayerctl) — replaces the custom/spotify script pattern.
-    // `playerctld` follows whichever player is active rather than pinning one.
-    // Kept short and hidden when nothing is playing, so it cannot push the
-    // status cluster around: a media title is the one field here with no
-    // natural width limit.
     "mpris": {
         "player": "playerctld",
         "format": "{status_icon}  {dynamic}",
         "dynamic-order": ["title", "artist"],
         "dynamic-len": 28,
         "ellipsis": "…",
-        // An empty format hides the module entirely.
+        // An empty format hides the module, here and below.
         "format-stopped": "",
         "status-icons": { "playing": "󰎇", "paused": "󰏤" },
         "tooltip": true
@@ -305,184 +143,50 @@
         "tooltip-format-deactivated": "Idle normal"
     },
 
-    // ⚠ There were `group/volume` / `group/brightness` drawers here wrapping
-    // waybar's pulseaudio/slider and backlight/slider. They were removed as
-    // unusable for daily driving; the cause is upstream and not
-    // configurable — see the WHY IT EXISTS block in config/sway/sway-controlcenter.
-    // Dragging now lives in sway-controlcenter (left click on the volume or
-    // network glyph) and in the swaync panel (middle click). Note that swaync's sliders are NOT
-    // affected by the waybar bug — it drives a plain GtkScale and does not
-    // write back to the widget you are holding.
-    // Do not re-add in-bar sliders without re-reading that note first.
-    // ⚠ ONE DESTINATION, RESTATED: A READOUT LEFT-CLICKS TO THE SURFACE THAT
-    // CAN OPERATE IT. The rule used to be "every readout opens swaync", on the
-    // reasoning that a predictable destination beats a well-chosen one. That
-    // held only while swaync was the sole panel. Now that sway-controlcenter
-    // exists and can actually *drive* the radio and the sinks, sending the wifi
-    // and speaker glyphs to a notification list is the surprise, not the
-    // consistency — you click the speaker to change the volume, and Windows 11
-    // and macOS both answer that click with the mini menu, in place.
-    //
-    // So the split is by capability, and it is still a rule, not four choices:
-    //     pulseaudio  left -> sway-controlcenter   (slider + sink picker)
-    //     network     left -> sway-controlcenter   (the wifi picker)
-    //     bluetooth   left -> sway-controlcenter   (the switch + devices)
-    //     battery     left -> swaync               (nothing to operate; the
-    //                                               percentage lives there)
-    //     notification left -> swaync              (it IS the swaync button)
-    // A readout with a control surface opens it; a readout with only a number
-    // opens the panel that holds the number. Adding a readout means answering
-    // that question, not copying whichever line is nearest.
-    //
-    // Secondary buttons are where everything else lives, and they are NOT
-    // interchangeable — each is the only route to that tool from the bar:
-    //     pulseaudio  middle -> swaync   right -> pavucontrol
-    //     network     middle -> swaync   right -> nm-connection-editor
-    //     bluetooth   middle -> swaync   right -> blueman-manager
-    //     notification                   right -> DND toggle
-    // `idle_inhibitor` is deliberately exempt: it is not a readout, it toggles a
-    // Wayland object it holds itself (see modules-right).
     "pulseaudio": {
-        // Reads from PipeWire via its pulse shim (pipewire-pulse is installed).
-        //
-        // Icon only. The percentage is gone from the bar on purpose: a volume
-        // number is only meaningful in the moment you are changing it, and in
-        // that moment swayosd puts it center-screen where you are already
-        // looking. At rest the useful signal is muted-or-not, which the glyph
-        // carries. Same reasoning GNOME and macOS apply to their status areas.
         "format": "{icon}",
         "format-muted": "󰖁",
         "format-bluetooth": "{icon}",
-        // Keys are port/device names, not indices. Any key suffixed `-muted`
-        // is chosen when muted, and a key's value may itself be an array,
-        // which is then percentage-indexed.
         "format-icons": {
             "headphone": "󰋋",
             "headset": "󰋎",
             "default": ["󰕿", "󰖀", "󰕾"]
         },
-        // ⚠ Plain text only — pulseaudio is one of the modules that renders
-        // Pango tags literally rather than interpreting them.
+        // This module prints Pango tags as text.
         "tooltip-format": "{desc} — {volume}%",
-        // Left click opens sway-controlcenter — the operable mini menu, with a
-        // real volume slider and a sink picker. This is the Windows 11 / macOS
-        // model: clicking the speaker glyph gives you the control you came for,
-        // in place, without a detour through a notification panel.
-        //
-        // ⚠ THIS USED TO BE `swaync-client -t -sw`, AND THE SWAP IS DELIBERATE
-        // — see the ONE DESTINATION block above `pulseaudio` for the rule that
-        // replaced the old one. swaync moved to MIDDLE, it was not dropped.
-        // Right click is the full mixer — inert until pavucontrol is installed.
         "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-controlcenter",
         "on-click-middle": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw",
         "on-click-right": "$HOME/.local/bin/sway-bar-click pavucontrol",
         "scroll-step": 5
     },
 
-    // ⚠ THERE IS DELIBERATELY NO `backlight` MODULE. Brightness was removed
-    // from the bar entirely rather than reduced to an icon: unlike volume it
-    // has no meaningful at-rest state to report — nobody needs to be told the
-    // screen is currently on — and a permanent readout of a value you change
-    // by feel is pure noise. It now lives in exactly the two places it is
-    // useful: swayosd shows the level on screen while the keys are held, and
-    // the swaync panel carries a slider for setting it deliberately.
-    // Re-adding it means re-adding "backlight" to modules-right above.
-
-
-    // ⚠ `interface` IS THE BUG FIX, not a preference. Without it waybar picks
-    // whichever interface owns the lowest-metric default route in table main —
-    // and a full-tunnel VPN wins that outright. This bar spent its life showing
-    // an HTB `tun0` (10.10.14.x / dead:beef::) behind an ETHERNET icon, because
-    // getNetworkState() classifies purely on "did nl80211 give me an ESSID":
-    // no ESSID means `format-ethernet`, whatever the interface actually is.
-    // Upstream #2671 and #784 are the same complaint, both still open.
-    //
-    // Two things this costs, both accepted knowingly:
-    //   1. With `interface` set, waybar stops subscribing to route events AND
-    //      skips the link-down cleanup path, relying only on carrier changes.
-    //      That is upstream #2416/#4364 — the module can hold a stale state
-    //      after `nmcli radio wifi off`. Restarting waybar clears it.
-    //   2. A wildcard takes the FIRST match in netlink dump order with no
-    //      carrier or IP check (#2167). Safe here because this box has exactly
-    //      one `wl` interface; a machine with two would need the exact name,
-    //      which is per-host data and belongs in a local override, not here.
-    //   3. It cannot see a wired link at all. With no `wl` interface it finds
-    //      nothing and reports "disconnected", which drew the crossed-out wifi
-    //      glyph on a wired desktop with no wifi adapter. So this module only
-    //      draws wifi: disconnected is empty, and `custom/network` below draws
-    //      every state in which wifi has no carrier.
     "network": {
-        // ⚠ Not optional. Everything nl80211-derived — essid, signalStrength,
-        // the icon ramp — is refreshed ONLY by this timer, and the default is
-        // 60s. That is why the readout used to look frozen.
+        // The signal is only read on this timer, 60 s by default. The battery works the same way.
         "interval": 5,
+        // Without this, a full-tunnel VPN takes the module over, because it owns the default route.
         "interface": "wl*",
-        // Icon-only at rest, GNOME/macOS style: which network you are on is a
-        // hover away, and the glyph already carries signal strength.
         "format-wifi": "{icon}",
         "format-ethernet": "{icon}",
         "format-linked": "{icon}",
         "format-disconnected": "",
-        // ⚠ Object form, keyed by state — NOT a flat array. format-icons is
-        // indexed by signal strength, and signal strength is 0 in every
-        // non-wifi state, so a flat array silently renders icons[0] (the
-        // one-bar glyph) for ethernet and disconnected alike.
-        // The nested wifi array is still percentage-indexed: 4 icons → the
-        // buckets are [0-24] [25-49] [50-74] [75-100].
         "format-icons": {
+            // Keyed by state: signal strength is 0 when not on wifi, so a plain list would draw one bar.
+            // The four steps are also those of signal_level() in the control center.
             "wifi": ["󰤟", "󰤢", "󰤥", "󰤨"],
             "ethernet": "󰈀",
             "linked": "󰈁",
             "disconnected": "󰤮",
             "default": "󰤫"
         },
-        // Pango markup DOES work in this module's tooltip (it is one of the few
-        // — pulseaudio, backlight and battery all render tags literally).
         "tooltip-format-wifi": "<b>{essid}</b>\n{ipaddr}/{cidr} on {ifname}\n{signaldBm} dBm  ·  {frequency} GHz",
         "tooltip-format-ethernet": "<b>{ifname}</b>\n{ipaddr}/{cidr}",
         "tooltip-format-disconnected": "Offline",
-        // Left-click opens sway-controlcenter: the wifi picker — pick a network,
-        // type a password, disconnect, forget — plus sound and brightness. The
-        // obvious button now opens the thing that operates the radio, which is
-        // what Windows and macOS both do and what this panel was built for.
-        // $mod+i is the keyboard route; swaync is on MIDDLE.
-        //
-        // ⚠ THIS USED TO BE `swaync-client -t -sw`. See the ONE DESTINATION
-        // block above `pulseaudio` for the rule that replaced the old one.
-        //
-        // ⚠ ABSOLUTE PATH, like every other helper here. GDM starts sway
-        // without a login shell, so ~/.local/bin is NOT on the PATH waybar
-        // inherits and a bare `sway-controlcenter` silently does nothing — the
-        // `custom/power` block below is the canonical write-up of that trap.
-        //
-        // This is the CLIENT path: it signals the resident server started from
-        // config/sway/config and costs ~35ms. With no server running it becomes
-        // one and shows itself, so the click still works.
         "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-controlcenter",
-        // swaync — the notification list and the system-stats readout. Moved
-        // here from left-click; it is still the only route to those from this
-        // glyph, and `battery` and `custom/notification` still open it on a
-        // plain left click.
         "on-click-middle": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw",
-        // ⚠ nm-connection-editor MOVED HERE FROM on-click, it was not dropped.
-        // It is the only route to EDITING a connection from the bar (static IP,
-        // 802.1X, anything sway-controlcenter hands off), and it is what justifies
-        // `network-manager-gnome` in swayPackages — check there before deleting
-        // this line. (nm-applet's other job, being NetworkManager's secret agent
-        // for wifi password prompts, is independent of any click and comes from
-        // the `exec nm-applet` line in config/sway/config. sway-controlcenter sends a
-        // password it collected itself over D-Bus, so it does not need the
-        // agent — but a REJECTED key, and every 802.1X network, still does.)
         "on-click-right": "$HOME/.local/bin/sway-bar-click nm-connection-editor"
     },
 
-    // Wired, and offline, for the native module above, which is pinned to
-    // `wl*` and so only ever draws wifi. Empty while wifi has carrier, so a
-    // laptop on wifi looks exactly as before; otherwise the ethernet glyph for
-    // a physical wired link, or the offline glyph (crossed-out wifi where a wifi
-    // adapter exists, crossed-out ethernet where none does). sysfs and `ip`
-    // only, so a link managed by systemd-networkd shows the same as one managed
-    // by NetworkManager. Clicks match the native module's.
+    // Draws the wired link and the offline icon, which a module pinned to wl* cannot see.
     "custom/network": {
         "exec": "$HOME/.local/bin/sway-network",
         "return-type": "json",
@@ -492,19 +196,7 @@
         "on-click-right": "$HOME/.local/bin/sway-bar-click nm-connection-editor"
     },
 
-    // The VPN light. Separate instance rather than folded into the module
-    // above, because one network module can only ever track one interface.
-    //
-    // ⚠ The instance id must NOT be a state word. `network#wifi`,
-    // `#ethernet`, `#linked`, `#disconnected` and `#disabled` all collide:
-    // the id becomes a CSS class, state is ALSO a CSS class, and update()
-    // removes the state class by name — so `network#wifi` would strip its own
-    // id the first time it disconnected and the CSS would stop matching.
-    //
-    // A tun has no ESSID, so it resolves to the *ethernet* state — that is why
-    // the shield is set on format-ethernet and not on format-wifi. An empty
-    // format hides the module outright, so this occupies zero space until an
-    // HTB box is actually spawned.
+    // The id becomes a CSS class, so it must not be a state such as wifi or linked. A tun counts as ethernet.
     "network#vpn": {
         "interface": "tun0",
         "format-ethernet": "󰦝",
@@ -514,11 +206,6 @@
         "tooltip-format": "VPN up — {ifname} {ipaddr}"
     },
 
-    // TRANSIENT, so it lives in `group/indicators`. bluetooth.service is
-    // disabled for battery and sway-controlcenter starts it only while the
-    // switch is on, so with the radio off there is no controller and the empty
-    // formats hide the module outright. It shows exactly while the radio is
-    // drawing power: the reminder to switch it back off.
     "bluetooth": {
         "format": "",
         "format-no-controller": "",
@@ -530,23 +217,16 @@
         "tooltip-format-connected": "{device_enumerate}",
         "tooltip-format-enumerate-connected": "{device_alias}",
         "tooltip-format-enumerate-connected-battery": "{device_alias} — {device_battery_percentage}%",
-        // Left opens the panel that holds the switch and the device list, per
-        // the ONE DESTINATION block above `pulseaudio`.
         "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-controlcenter",
         "on-click-middle": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw",
         "on-click-right": "$HOME/.local/bin/sway-bar-click blueman-manager"
     },
 
-    // Collapsible cpu/memory/temperature. The first entry in "modules" is the
-    // permanently visible handle; the rest slide out on hover. Requires waybar
-    // >= 0.9.6 (this box has 0.12.0).
     "group/system": {
         "orientation": "horizontal",
         "drawer": {
             "transition-duration": 350,
             "children-class": "system-child",
-            // Right-side group, so it has to grow leftwards into the bar
-            // rather than pushing the clock off the screen edge.
             "transition-left-to-right": false
         },
         "modules": ["custom/system", "cpu", "memory", "temperature"]
@@ -570,12 +250,6 @@
     },
 
     "temperature": {
-        // Intel Alder Lake-P — CPU package temp via coretemp. Point at the
-        // coretemp DEVICE dir, which is stable across boots; NOT /sys/class/hwmon,
-        // whose hwmonN numbering shifts — that makes waybar resolve a nonexistent
-        // hwmonN/temp1_input and silently disable the module.
-        // waybar globs <hwmon-path-abs>/hwmon*/temp1_input; coretemp.0 has exactly
-        // one hwmon child and its temp1_input is "Package id 0".
         "hwmon-path-abs": "/sys/devices/platform/coretemp.0/hwmon",
         "input-filename": "temp1_input",
         "critical-threshold": 85,
@@ -584,91 +258,22 @@
     },
 
     "battery": {
-        // Pin to the laptop cell explicitly. This box exposes two type=Battery
-        // supplies: CMB0 (the laptop, scope=System) and hidpp_battery_2 (a
-        // Logitech mouse on a Powerplay mat, scope=Device, perma ~80%). Without
-        // "bat" waybar auto-detects and can pick the mouse. ADP0 is the AC
-        // adapter, so charging/plugged states resolve correctly too.
-        // ⚠ NOT OPTIONAL, AND THE FIX FOR "PLUGGING IN TAKES AGES TO SHOW".
-        // waybar's battery module is POLL-ONLY and the default interval is
-        // 60s, so `format-charging` could take a full minute to appear after
-        // the charger went in — which reads as the bar being broken, because
-        // the one moment you look at the battery icon is the moment you plug
-        // in.
-        //
-        // ⚠ There is no event-driven alternative to reach for, and the binary
-        // looks like there might be: waybar links libudev and carries the
-        // whole udev_monitor API. That monitor belongs to the BACKLIGHT
-        // module — `backlight` is the only subsystem string in the binary and
-        // there is no `power_supply` string at all. waybar-battery(5) documents
-        // exactly one knob, `interval`. Nor could it be inotify-driven: the
-        // kernel does not emit inotify events for sysfs ATTRIBUTE changes, so
-        // watching /sys/class/power_supply/*/status can never work.
-        //
-        // 5s matches `network` above, which carries the same lesson for the
-        // same reason. The cost is reading three small sysfs files, which is
-        // nothing; drop to 2 if 5 still feels laggy when plugging in.
         "interval": 5,
+        // A wireless mouse is a battery too, and waybar could pick it.
         "bat": "CMB0",
         "adapter": "ADP0",
         "states": { "warning": 25, "critical": 10 },
-        // ⚠ ICON ONLY — the percentage moved to the control center (swaync's
-        // system-stats widget). Same reasoning as volume and brightness: a
-        // number you are not currently changing is noise in the bar, and the
-        // exact value is one predictable click away. It is also still in the
-        // tooltip below, which is the hover-distance answer.
         "format": "{icon}",
-        // ⚠ `{icon}`, NOT A LITERAL GLYPH. This was "󰂄"
-        // (md-battery_charging) — one flat icon for every charge level, so
-        // the one state where the level matters most (is it worth unplugging
-        // yet?) was the one state that did not show it. With `{icon}` the
-        // `charging` ramp below is consulted, and it buckets identically to
-        // the resting one.
         "format-charging": "{icon}",
-        // Adapter on but NOT charging — a charge limit, or a port that only
-        // sustains. There is no charging ramp to draw here and the plain plug
-        // is the useful distinction; the level stays in the tooltip. `Full`
-        // has no format of its own, so it falls through to `format` above and
-        // draws the resting full battery, no bolt.
         "format-plugged": "󰚥",
-
-        // ⚠ ELEVEN ICONS PER RAMP, AND THE COUNT IS THE WHOLE POINT. waybar
-        // buckets format-icons by percentage — bucket width is 100/len — so the
-        // five icons that used to be here meant [0-19][20-39][40-59][60-79]
-        // [80-100], and everything from 80% up drew the FULL battery. At 85%
-        // the glyph claimed a full charge, which is exactly what it should not
-        // do. With 11 the buckets are ~9% wide: 85% lands on battery_90 (near
-        // full), and only 91-100% draws full. 0-9% gets the empty outline
-        // rather than pretending to be 10%.
-        // Order is outline, 10..90, full — it must stay ascending or a ramp
-        // reads backwards, and the two ramps must stay the SAME LENGTH or the
-        // same charge buckets differently depending on whether the cable is in.
-        //
-        // ⚠ THE FALLBACK KEY MUST BE `default`. Once format-icons is an
-        // object, waybar resolves it against the module's alts — for battery the
-        // lowercased sysfs status ("charging", "plugged", "full",
-        // "discharging"), then the state ("warning"/"critical") — and only then
-        // falls back to the literal key `default`. A ramp filed under any other
-        // name is silently never drawn. Verified live on both binaries on this
-        // box (/usr/bin 0.12.0 and the local 0.15.0 build): at 9% charging the
-        // bar rendered md-battery_charging_outline.
-        //
-        // ⚠ THE CHARGING GLYPHS ARE NOT SYMMETRIC INK AND THE RESTING ONES
-        // ARE. md-battery_* is 0.500em of ink in a 0.500em cell, dead centered.
-        // md-battery_charging_* draws the bolt OUTSIDE the body: 0.875em of ink
-        // in the same cell, every bit of the overflow to the right, so its
-        // visible mass sits +2.44px right of where the layout thinks the center
-        // is. config/waybar/style.css corrects that with a `.charging` padding
-        // split — changing this ramp means re-measuring it there.
         "format-icons": {
-            // md-battery_charging_{outline,10..90,100}
+            // waybar gives each icon 100/11 percent: with fewer, 85% already draws a full battery. Keep both the same length.
             "charging": [
                 "󰢟",
                 "󰢜", "󰂆", "󰂇", "󰂈", "󰢝",
                 "󰂉", "󰢞", "󰂊", "󰂋",
                 "󰂅"
             ],
-            // md-battery_{outline,10..90}, then md-battery for full.
             "default": [
                 "󰂎",
                 "󰁺", "󰁻", "󰁼", "󰁽", "󰁾",
@@ -676,58 +281,16 @@
                 "󰁹"
             ]
         },
-        // Carries the number the bar no longer shows.
         "tooltip-format": "{capacity}%  ·  {timeTo}  ·  {power:0.1f}W",
-        // Left-click opens swaync, which carries the percentage this glyph no
-        // longer shows. Deliberately NOT sway-controlcenter: there is nothing to
-        // operate about a battery, and the number is in swaync's system-stats
-        // widget — see the ONE DESTINATION block above `pulseaudio`.
         "on-click": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw"
     },
 
-    // The bell. Before this existed there was no way to reach swaync's control
-    // center at all — no bar affordance and no keybind — so notifications that
-    // timed out were simply gone. $mod+n in config/sway/config is the keyboard
-    // route; this is the pointer one.
-    //
-    // `swaync-client -swb` is a long-running subscription that prints one JSON
-    // line per notification add/close. waybar keeps the process alive and
-    // re-renders on each line, so there is no polling interval to tune.
     "custom/notification": {
         "return-type": "json",
-        // ⚠ The sed is load-bearing, and it is the one fragile part of this
-        // module. swaync reports the count in `text` as a plain number, so with
-        // no filter the bar reads "󰂚 0" whenever there is nothing to see —
-        // which is most of the time. The first expression blanks a zero; the
-        // second re-pads a surviving count so `{icon}{}` spaces correctly
-        // without leaving a trailing gap in the blank case.
-        //
-        // `sed -u` is required: without it sed block-buffers and the bar stops
-        // updating until 4KB of notifications have accrued. If swaync ever
-        // changes its JSON spacing this silently stops matching — the failure
-        // mode is a visible "0", not a broken bar, so it is safe but check
-        // here first. Drop the pipe entirely and use "format": "{icon}" to
-        // fall back to an icon-only indicator.
+        // The first expression hides a count of 0. Without -u, sed holds back 4 KB of updates.
         "exec": "swaync-client -swb | sed -u -e 's/\"text\": \"0\"/\"text\": \"\"/' -e 's/\"text\": \"\\([0-9]\\+\\)\"/\"text\": \"  \\1\"/'",
         "exec-if": "which swaync-client",
         "format": "{icon}{}",
-        // Keyed on the `alt` field swaync sets; these are its eight states, and
-        // an unlisted one renders as an empty label rather than falling back.
-        // Glyphs resolved from the installed font's post table (md-tune etc.),
-        // not guessed — see the icon warning at the top of this file.
-        //
-        // ⚠ THE BASE GLYPH IS SLIDERS, NOT A BELL. This module stopped being
-        // "notifications" when it became the last entry on the bar: behind it
-        // are the volume and brightness sliders, the session actions, and the
-        // notification list. md-tune (two horizontal sliders) is the same
-        // shorthand macOS uses for Control Center, and it describes what is
-        // actually behind the icon; a bell described one of four things.
-        //
-        // Unread count still reads out — `format` is `{icon}{}` and the sed
-        // above blanks a zero — so nothing is lost by dropping the bell's
-        // has-notifications variant. DND keeps a distinct glyph because a
-        // silenced session must be visible at a glance, and md-weather_night
-        // is the crescent macOS uses for Focus.
         "format-icons": {
             "none": "󰘮",
             "notification": "󰘮",
@@ -738,156 +301,30 @@
             "dnd-inhibited-none": "󱏧",
             "dnd-inhibited-notification": "󱏧"
         },
-        // ⚠ OFF, AND THIS IS THE FIX FOR THE PANEL'S "DISJOINTED CORNER".
-        // This used to be `true`, on the belief that it showed swaync's own
-        // tooltip text ("3 Notifications"). It does not: that field is EMPTY
-        // when idle, which is most of the time, and waybar then falls back to
-        // rendering the module's own label — so the tooltip was a box containing
-        // nothing but the md-tune glyph, a copy of the icon you are pointing at.
-        //
-        // Useless content would be harmless if it stayed inside the bar, but a
-        // GTK tooltip is its own surface and is NOT confined to waybar's 40px
-        // height: this one renders at x≈1855-1910, y≈46-93, i.e. straight over
-        // the control center's top-right corner, covering part of "Clear all".
-        // Its rounded corners against the panel's edge is exactly the "two
-        // corners that don't line up" artifact.
-        //
-        // And it is not an edge case — it is the DEFAULT view of the panel.
-        // Opening the control center by clicking this button leaves the pointer
-        // parked on it, so the tooltip is on screen every single time the panel
-        // is opened by hand. It only disappears if you open via `$mod+n` or move
-        // the mouse afterwards, which is why screenshots taken with the cursor
-        // elsewhere looked clean and this survived so long.
-        //
-        // Nothing is lost: the unread count is already in the bar label
-        // (`format` is `{icon}{}`) and the notifications themselves are in the
-        // panel. Do not "fix" this with `tooltip-format` — any tooltip on THIS
-        // module lands on the panel, because this is the button that opens it.
+        // A tooltip here would cover the corner of the panel this button opens.
         "tooltip": false,
         "escape": true,
-        // ⚠ -sw does NOT start swaync. This comment used to claim it did, and
-        // that misreading hid a real outage: swaync's own help says
-        //     -sw, --skip-wait   Doesn't wait when swaync hasn't been started
-        // i.e. it opts OUT of the default block-until-the-daemon-appears, and
-        // gives up immediately instead. So with no daemon running, clicking the
-        // bell does nothing at all, silently — which is exactly how a broken
-        // autostart in config/sway/config presented (the panel "stopped
-        // opening"). Starting the daemon is that line's job; -sw only keeps a
-        // click from hanging waybar's event loop if it ever isn't.
-        //
-        // ⚠ The action flag comes FIRST. swaync-client accepts one option, so
-        // `-sw -t` prints usage and exits 0 — a silent no-op that looks fine.
+        // The action comes first: swaync-client reads no other argument as one, so -sw -t does nothing.
         "on-click": "$HOME/.local/bin/sway-bar-click swaync-client -t -sw",
         "on-click-right": "$HOME/.local/bin/sway-bar-click swaync-client -d -sw"
     },
 
-    // ⚠ THIS MODULE ONLY WORKS BECAUSE OF config/sway/sway-tray-filter, AND
-    // WITHOUT IT THE BAR GROWS A PERMANENT DUPLICATE NETWORK ICON.
-    //
-    // This entry was defined-but-unused for a long time, because the only
-    // thing that ever registered was nm-applet's signal-bars icon, duplicating
-    // the `network` module's own essid + strength readout. It cannot be
-    // filtered here: waybar 0.12.0's tray takes only icon-size, spacing,
-    // show-passive-items, reverse-direction, expand and on-update (`man
-    // waybar-tray`) — the `ignore-list` people remember belongs to
-    // wlr/taskbar. And it cannot be suppressed at the source either: measured
-    // 2026-08-12, nm-applet publishes `Id 'nm-applet' Status 'Active'` with
-    // --indicator dropped AND with `org.gnome.nm-applet show-applet false`.
-    // So the item is dropped one layer down, by owning the session's
-    // StatusNotifierWatcher; read that script's header for how and why.
-    //
-    // ⚠ WHAT THE MISSING TRAY ACTUALLY COST — this is not about tidiness.
-    // An app that hides itself on close is STRANDED without one. Measured on
-    // Discord: its close button leaves ZERO windows and a live process, and
-    // `Activate` on its tray item (what a left-click does) is the only thing
-    // that brings the window back. sway cannot help — the client unmapped its
-    // own toplevel, so there is nothing left in the tree to address.
-    //
-    // ⚠ AND THE WATCHER MUST EXIST BEFORE THE APP STARTS. Measured both ways:
-    // an already-registered Discord re-registers happily when the watcher
-    // changes hands (so restarting the filter is safe), but a Discord LAUNCHED
-    // while no watcher owns the name never gets an icon at all, however long
-    // it runs — Chromium decides once at tray-icon creation and falls back to
-    // X11 XEmbed, which does not exist under sway. libayatana clients
-    // (nm-applet) do not have this problem. Hence the filter is autostarted
-    // from config/sway/config, not started on demand.
-    //
-    // LAST IN `group/indicators`, deliberately: modules-right is right-aligned,
-    // so the further right a widget sits the less it moves. App icons are aim
-    // targets, and leaving them left of `mpris` would shuffle them sideways
-    // every time a track title changed.
-    //
-    // blueman-applet registers no item at all (also measured), so it is absent
-    // here and nothing is lost — it still runs and still handles pairing.
+    // sway-tray-filter keeps nm-applet out. The sizes go with `#tray > * > *` in style.css.
     "tray": {
-        // ⚠ THESE TWO ARE HALF OF A SET WITH `#tray > * > *` IN style.css, AND
-        // TUNING EITHER ALONE PUTS THE ROW OFF THE BAR'S RHYTHM.
-        // Each item's painted box is icon-size + that rule's padding (18 + 14 =
-        // 32px, against the status chips' 31), and `spacing` is added on top of
-        // it, so the pitch is 33 — the same 32.5-33.5 the status cluster sits
-        // on. `spacing` was 14 while the box was still bare 18px; left at 14
-        // once the padding existed it would give a 46px pitch.
-        //
-        // These are app logos rather than font glyphs, so they are the one
-        // thing in this bar that is not sized by the Nerd Font cell.
         "icon-size": 18,
         "spacing": 1
     },
 
-    // Center module (see `modules-center`). Left-click opens sway-calendar.
     "clock": {
         "format": "󰅐  {:%a %d %b  %H:%M}",
-
-        // ⚠ TOOLTIP OFF, AND THE CALENDAR IS NO LONGER IN IT. waybar's clock
-        // can render `{calendar}` in its tooltip, and that is what this used to
-        // do — but a GTK tooltip is HOVER-ONLY and waybar has no lever to open
-        // one on click or keep it open. So it could never be browsed: reaching
-        // for a month arrow moves the pointer off the clock and dismisses the
-        // surface you were reaching into, `actions.on-scroll-up: shift_up`
-        // flips months only while hovering, and a tooltip cannot take keyboard
-        // focus at all. Hence a real window — see config/sway/sway-calendar.
-        //
-        // Leaving BOTH in place was considered and rejected: two calendars, one
-        // of which vanishes when you try to use it, is worse than one that
-        // works. It also removes a second problem for free — a clock tooltip is
-        // its own surface and overlapped the swaync panel, exactly like the
-        // `custom/notification` tooltip did (see that module).
         "tooltip": false,
-
-        // ⚠ Absolute via $HOME, not a bare name — GDM starts sway without a
-        // login shell, so ~/.local/bin is NOT on the session PATH and a bare
-        // name silently does nothing. Same trap as custom/power below; this
-        // repo has now hit it three times.
-        //
-        // This is the CLIENT path: it signals the resident sway-calendar server
-        // (autostarted from config/sway/config) to toggle, and exits. ~65ms,
-        // because it deliberately returns before importing GTK — a fresh
-        // Python+GTK process needs ~366ms to first pixel and felt sluggish.
-        //
-        // ⚠ `--anchor` HERE IS ONLY A FALLBACK. The autostarted server owns the
-        // geometry, and a signal cannot carry an argument, so this value applies
-        // ONLY on the path where no server was running and this invocation
-        // becomes one. Change the anchor in BOTH places or the two disagree about
-        // where the panel drops. It must match which module list holds the clock:
-        // `center` for modules-center, `right` if it moves back to modules-right.
+        // --anchor only counts when no server runs yet. Keep it equal to the one in config/sway/config.
         "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-calendar --anchor center"
     },
 
-    // ⚠ DEFINED BUT DELIBERATELY NOT IN `modules-right`. The session actions
-    // now live only behind the control hub, in swaync's buttons-grid (which
-    // already ran this exact command). Kept rather than deleted for two
-    // reasons: re-adding it to the bar is one array entry, and the $HOME note
-    // below is the only written copy of a trap this repo has now hit twice —
-    // most recently with swayosd, where a binary installed to ~/.local/bin was
-    // invisible to everything sway spawns.
     "custom/power": {
         "format": "󰐥",
         "tooltip-format": "Session — lock / logout / suspend / reboot / shutdown",
-        // ⚠ Absolute via $HOME, not a bare name. GDM starts sway without a
-        // login shell, so the session PATH does NOT include ~/.local/bin and a
-        // bare command name silently does nothing — confirm on any machine by
-        // reading sway's own /proc/<pid>/environ. waybar runs on-click through
-        // /bin/sh -c, so $HOME expands. Same applies to sway-controlcenter above.
         "on-click": "$HOME/.local/bin/sway-bar-click $HOME/.local/bin/sway-powermenu"
     }
 }
