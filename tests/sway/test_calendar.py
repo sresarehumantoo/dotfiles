@@ -1,51 +1,12 @@
-import sys
-import types
-from pathlib import Path
 from unittest import mock
 
+import fake_gtk
 import pytest
-
-SCRIPT = Path(__file__).resolve().parents[2] / "config" / "sway" / "sway-calendar"
-
-
-class FakeGLib:
-    def __init__(self):
-        self.timers = {}
-        self._ids = 0
-
-    def timeout_add(self, _ms, callback):
-        self._ids += 1
-        self.timers[self._ids] = callback
-        return self._ids
-
-    def source_remove(self, source):
-        del self.timers[source]
-
-
-class FakeWindow:
-    visible = False
-
-    def show_all(self):
-        self.visible = True
-
-    def hide(self):
-        self.visible = False
-
-    def get_visible(self):
-        return self.visible
 
 
 @pytest.fixture
 def cal():
-    gtk = mock.MagicMock(Window=FakeWindow)
-    repository = mock.MagicMock(GLib=FakeGLib(), Gtk=gtk)
-    repository.Gdk.ModifierType.SHIFT_MASK = 1
-    module = types.ModuleType("sway_calendar")
-    module.__file__ = str(SCRIPT)
-    with mock.patch.dict(
-            sys.modules, {"gi": mock.MagicMock(), "gi.repository": repository}):
-        exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), module.__dict__)
-    return module
+    return fake_gtk.load("calendar_ui")
 
 
 @pytest.fixture
@@ -120,8 +81,8 @@ def test_reopening_restarts_the_focus_guard(cal, window):
     window.toggle_visible()
     assert len(cal.GLib.timers) == 1
 
-    (source, arm), = cal.GLib.timers.items()
-    del cal.GLib.timers[source]
+    source, = cal.GLib.pending(window._arm_focus_close)
+    _ms, arm, _args = cal.GLib.timers.pop(source)
     arm()
     assert window._focus_armed
     window.toggle_visible()
