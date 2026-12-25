@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=SwayFX (0.20 / effects)
-Comment=SwayFX 0.6 (sway 1.12 base) + wlroots 0.20.1 + scenefx 0.5 from /opt/swayfx — blur, rounded corners, shadows, animations
+Name=SwayFX (effects)
+Comment=Sway with blur, rounded corners, shadows and animations, from /opt/swayfx
 Exec=/opt/swayfx/bin/swayfx-session
 Type=Application
 DesktopNames=sway

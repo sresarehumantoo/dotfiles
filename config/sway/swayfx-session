@@ -1,18 +1,17 @@
 #!/bin/bash
-# swayfx-session — launch the /opt/swayfx build (SwayFX 0.6 / sway 1.12 base)
+# swayfx-session — launch the /opt/swayfx build of SwayFX
 #
 # ⚠ THIS FILE IS NOT SYMLINKED BY dfinstall. It is the versioned SOURCE for
-#   /opt/swayfx/bin/swayfx-session, which the build recipe in docs/sway.md
-#   copies into place. /opt needs root and sits outside the dotfiles model, but
-#   the script itself is reviewable code and belongs in the repo — same
-#   arrangement as the three swayosd/swaync patches beside it. If you edit one
-#   copy, copy it across.
+#   /opt/swayfx/bin/swayfx-session, which scripts/sway/build.sh stages with the
+#   build. /opt needs root and sits outside the dotfiles model, but the script
+#   itself is reviewable code and belongs in the repo. After an edit here, stage
+#   and install again.
 #
 # WHY THIS EXISTS
 #   SwayFX is the eye-candy fork: blur, rounded corners, shadows, dim_inactive,
-#   layer_effects (blur behind waybar/swaync/fuzzel) and — new in 0.6 —
-#   animations. Plain sway has none of these at any setting, which is the only
-#   thing that ever justified a fork here (docs/sway.md says so explicitly).
+#   layer_effects (blur behind waybar/swaync/fuzzel) and animations. Plain sway
+#   has none of these at any setting, which is the only thing that ever justified
+#   a fork here (docs/sway.md says so explicitly).
 #
 #   It is a THIRD session entry, not a replacement. GDM keeps offering:
 #     · "Sway"                       -> /usr/bin/sway,           trixie's build
@@ -22,14 +21,12 @@
 #   drains the battery, log out and pick the 0.19 one — that is the whole point
 #   of the /opt prefix, and it is why this was worth doing at all.
 #
-# ⚠ THE STACK IS SELF-CONTAINED, AND IT HAS TO BE. SwayFX 0.6 needs wlroots
-#   0.20, and SIX of wlroots 0.20's dependencies are newer than stock trixie:
-#       libdrm 2.4.129 (trixie 2.4.124)     wayland-server 1.24 (1.23.1)
-#       wayland-protocols 1.47 (1.44)       libdisplay-info 0.3 (0.2.0)
-#       pixman 0.46 (0.44.0)                libxkbcommon 1.8 (1.7.0)
-#   All six are built as meson subprojects INTO this prefix rather than
-#   upgraded system-wide — upgrading libdrm/libwayland on the host would drag
-#   the whole graphics stack with them, for a session you might log out of.
+# ⚠ THE STACK IS SELF-CONTAINED, AND IT HAS TO BE. Its wlroots wants newer
+#   libdrm, wayland, wayland-protocols, pixman and libxkbcommon than stock trixie
+#   has (docs/sway.md has the table). They and libdisplay-info are built as meson
+#   subprojects INTO this prefix rather than upgraded system-wide — upgrading
+#   libdrm/libwayland on the host would drag the whole graphics stack with them,
+#   for a session you might log out of.
 #   Nothing outside /opt/swayfx changes, and no apt package is touched.
 #
 # USAGE
@@ -67,10 +64,10 @@ fi
 # nothing else on the box links, so leaking the path to children is inert.
 # /opt/swayfx/lib holds TWELVE, and six of them collide with system sonames:
 #
-#     libdrm.so.2          (prefix 2.4.134  vs system 2.4.124)
-#     libwayland-client.so.0 / -server / -cursor / -egl  (1.26 vs 1.23.1)
-#     libxkbcommon.so.0    (1.14 vs 1.7.0)
-#     libpixman-1.so.0     (0.46.5 vs 0.44.0)
+#     libdrm.so.2
+#     libwayland-client.so.0 / -server / -cursor / -egl
+#     libxkbcommon.so.0
+#     libpixman-1.so.0
 #
 # LD_LIBRARY_PATH is inherited by every process sway spawns — waybar, ghostty,
 # Firefox, every GTK dialog — so exporting it would silently force all of them
