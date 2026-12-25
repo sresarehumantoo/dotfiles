@@ -547,7 +547,7 @@ class Bluetooth:
 
     def __init__(self, bus, on_change):
         self.bus = bus
-        self.running = False
+        self.running = None     # until the name has been looked up
         self._scanning = None   # adapter path discovery was started on
         self._subs = []
         self._on_change = on_change

@@ -558,10 +558,15 @@ Three rules keep late answers harmless, the first two in `Reader`
 
 - **One read at a time.** Asking again while one is out repeats it afterwards, so
   answers cannot overtake each other and a slow daemon still gets drawn.
-- **Flipping the Wi-Fi switch discards the read that is out.** Its answer predates
-  the change and would flip the switch back for a moment.
+- **Flipping a switch, or an action ending, discards the read that is out.** Its
+  answer predates the change: it would flip the switch back for a moment, or draw
+  the network you just joined as not connected.
 - **The scan on opening waits for the first answer**, which names the Wi-Fi device
   as it is now, and is skipped if the panel has closed by then.
+
+Until a daemon has answered once, its switch is disabled and its lists stay
+hidden, rather than showing a radio that is on as off. If NetworkManager was down
+and comes back while the panel is open, the saved profiles are read again.
 
 ### ⚠ `DeviceType` is the only safe filter, and both obvious alternatives are wrong
 
@@ -897,8 +902,8 @@ lesson, not a new one.
 
 ⚠ **The revealer also clips to its own window, which cut off the CSS drop
 shadow.** `SHADOW_MARGIN` keeps enough room inside it: at 48 the edge of the 36px
-blur still showed as a line, at 72 the calendar renders exactly as it did
-without a revealer.
+blur still showed as a line. At 72 the calendar differs from one without a
+revealer by at most 4 of 255 levels, at the shadow's lower edge.
 
 ### The control center's wifi button opens this, not the editor
 
@@ -980,9 +985,9 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
   | `backend.py` | NetworkManager, BlueZ, audio and backlight; no GTK |
   | `controlcenter_ui.py`, `calendar_ui.py` | the two windows |
 
-  Only the two scripts are linked into `~/.local/bin`. Python puts the directory
-  of the script's *resolved* path on `sys.path`, which is how a linked script
-  finds the package. A packaged install keeps it in a read-only directory with no
+  Only the two scripts are linked into `~/.local/bin`. Each puts the directory of
+  its *resolved* path on `sys.path`, which is how a linked script finds the
+  package. A packaged install keeps it in a read-only directory with no
   `__pycache__`; that costs a click a few ms.
 - Resident server, started hidden from `exec_always` in `config/sway/config`.
   `--server` takes a lock on its pidfile and declines to become a second instance,
@@ -3066,8 +3071,9 @@ Consequences, all intended:
 > panel's own 12px padding is not a child: a `Gtk.Box` has no event window, so a
 > click on the padding arrives at the toplevel handler exactly like a click on the
 > wallpaper. Only geometry separates them, and dismissing on a click just inside
-> your own border feels broken. Clicks on the day and nav buttons never reach the
-> handler at all, which is correct: they are consumed by the buttons.
+> your own border feels broken. Single left clicks on the day and nav buttons never
+> reach the handler: the buttons consume them. Right, middle and double clicks do
+> reach it, in the *button's* coordinates, so the handler converts them first.
 
 > [!NOTE]
 > The `CSS` constant is a Python **bytes** literal, so it must stay pure ASCII:

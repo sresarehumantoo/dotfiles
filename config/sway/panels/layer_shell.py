@@ -251,10 +251,16 @@ class LayerPanel(Gtk.Window):
             # failure this whole comment is about.
             return False
         px, py = origin
-        inside = (px <= event.x < px + alloc.width
-                  and py <= event.y < py + alloc.height)
+        # A press no button consumed (right, middle, double) still has its
+        # coordinates in that button's window.
+        win, x, y = event.window, event.x, event.y
+        while win != self.get_window():
+            x, y = win.coords_to_parent(x, y)
+            win = win.get_effective_parent()
+        inside = (px <= x < px + alloc.width
+                  and py <= y < py + alloc.height)
         dbg("window press b%d at (%.0f,%.0f) panel=(%d,%d %dx%d) inside=%s",
-            event.button, event.x, event.y,
+            event.button, x, y,
             px, py, alloc.width, alloc.height, inside)
         if not inside:
             self.hide_panel()
