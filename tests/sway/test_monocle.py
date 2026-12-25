@@ -453,8 +453,8 @@ def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):
     assert sway.focus == 3
 
 
-def test_stale_pidfile_does_not_stop_the_daemon(monocle, sway, serve):
-    with open(os.path.join(monocle.runtime_dir(), "server.pid"), "w") as f:
+def test_leftover_lock_file_does_not_stop_the_daemon(monocle, sway, serve):
+    with open(os.path.join(monocle.runtime_dir(), "server.lock"), "w") as f:
         f.write(str(os.getpid()))
     sway.open(1)
     sway.open(2)
@@ -466,10 +466,20 @@ def test_second_daemon_exits_and_leaves_the_state_alone(monocle, sway, serve):
     sway.open(1)
     sway.open(2)
     monocle.enable("1")
-    with open(os.path.join(monocle.runtime_dir(), "server.pid"), "w") as held:
+    with open(os.path.join(monocle.runtime_dir(), "server.lock"), "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         held.write("123")
         held.flush()
         assert serve() == 0
         assert open(held.name).read() == "123"
+    assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_daemon_from_before_the_lock_cannot_take_it_away_by_removing_its_pidfile(
+        monocle, sway, serve):
+    pidfile = os.path.join(monocle.runtime_dir(), "server.pid")
+    open(pidfile, "w").close()
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"), lambda: os.unlink(pidfile), monocle.serve)
     assert monocle.read_state()["1"]["order"] == [1, 2]

@@ -1801,7 +1801,7 @@ rebuild the row in order, and puts it back where it was at the end, which also
 keeps the shown window focused when you leave with `$mod+m`.
 
 Only one daemon runs because it holds an `flock` on
-`$XDG_RUNTIME_DIR/sway-monocle/server.pid`. The kernel releases it when the
+`$XDG_RUNTIME_DIR/sway-monocle/server.lock`. The kernel releases it when the
 process ends, however it ends, so the file staying behind means nothing. The pid
 inside is there for a human who wants to stop it.
 
