@@ -503,8 +503,9 @@ answer that click with the mini menu, in place.
 
 The rule did not go away, it changed axis; see *One destination*, below.
 
-    network     left -> swaync   middle -> here   right -> nm-connection-editor
-    pulseaudio  left -> swaync   middle -> here   right -> pavucontrol
+    network     left -> here   middle -> swaync   right -> nm-connection-editor
+    pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
+    bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
 ⚠ **`$mod+n` was already the control center**, which is why the key is `i`.
 
@@ -577,6 +578,12 @@ keying on the display form would merge two networks that both decode to
 replacement characters and offer one's password to the other. The SSID sent in a
 new profile is likewise the raw octets, not the decoded string re-encoded.
 
+A new profile's `key-mgmt` is `wpa-psk` wherever the access point accepts a WPA2
+key, including one that offers WPA3 beside it: NetworkManager documents `wpa-psk`
+as WPA2 and WPA3, and `sae` as WPA3 only. `sae` is sent only when nothing else is
+offered. An encrypted open network (OWE) has no password but still needs
+`key-mgmt` set, to `owe`.
+
 ⚠ **One row per SSID, strongest BSS wins.** Not cosmetic: a dual-band router
 publishes one AP object per band, so `32Bytes` appears twice here with nothing to
 tell the rows apart, and any mesh shows it once per repeater.
@@ -605,6 +612,9 @@ created once per SSID and only reordered.
 For the same reason **the open row survives its network dropping out of a scan**:
 a weak AP comes and goes between scans, and without that the row you are typing
 into vanishes mid-word.
+
+Hiding the panel is the exception: it clears a typed password and turns the
+reveal toggle back off, since the rows live as long as the server does.
 
 ### One click connects; it does not merely open the row
 
@@ -796,8 +806,11 @@ Writes stay off the main loop for a measured reason: `wpctl set-volume` forks in
 ~27 ms, and a `GtkScale` emits `value-changed` on every pixel of a drag, so
 calling it synchronously blocked the loop over half the time and the slider
 lagged the cursor by seconds. `AsyncCommand` keeps one process in flight and
-**replaces** any queued request, so a fast drag collapses to the value you
-finished on rather than replaying every value you passed through. Brightness
+**replaces** a queued request of the same kind, so a fast drag collapses to the
+value you finished on rather than replaying every value you passed through.
+Volume, mute and output switching are separate kinds, so a mute clicked right
+after a drag is not dropped, and each `wpctl` runs under `timeout` so one that
+hangs cannot block the rest. Brightness
 writes sysfs directly (~0.1 ms against `brightnessctl`'s ~16 ms fork);
 `brightnessctl` stays the fallback where logind's udev grant is absent.
 
@@ -918,7 +931,7 @@ opens `blueman-manager`.
 
 ### ⚠ The bar's tooltip draws over the panel, and that is an accepted trade
 
-Middle-clicking leaves the pointer on the network glyph, so waybar's tooltip
+Clicking leaves the pointer on the network glyph, so waybar's tooltip
 appears, and a GTK tooltip is its own surface, not confined to the bar's height,
 so it lands over the panel's top-right and covers the Wi-Fi switch until the
 pointer moves. This is the same artifact recorded for `custom/notification` in
@@ -934,7 +947,7 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
 ### Where the pieces live
 
 - Resident server, started hidden from `exec_always` in `config/sway/config`.
-  `--server` checks its own pidfile and declines to become a second instance,
+  `--server` takes a lock on its pidfile and declines to become a second instance,
   which is what makes it safe under `swaymsg reload`. ⚠ No `pgrep` guard, for the
   same self-match reason as `sway-calendar`: `pgrep -f sway-controlcenter` matches the
   `sh -c` running the line.
@@ -2955,10 +2968,10 @@ Consequences worth knowing:
   *only* on the fallback path where no server was running. Change both together.
 - **The autostart deliberately has no `pgrep` guard.** `pgrep -f sway-calendar`
   would match the `sh -c` running the line itself and never fire, the same
-  self-match trap the `autotiling` comment records. The script guards itself via
-  its pidfile instead, which is what makes it safe under `exec_always` re-running
-  on every reload. Verified: two consecutive `swaymsg reload`s leave exactly one
-  resident server.
+  self-match trap the `autotiling` comment records. The script guards itself with a
+  lock instead (see *Clicking the clock again closes it*), which is what makes it
+  safe under `exec_always` re-running on every reload. Verified: two consecutive
+  `swaymsg reload`s leave exactly one resident server.
 
 ### The font is Cantarell, the one place here that is not IosevkaTerm
 
@@ -3036,19 +3049,22 @@ Consequences, all intended:
 **This needs an explicit single-instance check and cannot be left to focus-out.**
 waybar's surface requests no keyboard focus, so clicking the clock does not
 deliver a focus-out to the calendar; an early version just stacked a second
-calendar on top of the first. A pidfile in `$XDG_RUNTIME_DIR` names the resident
-server, and a click sends it **`SIGUSR1`**, which toggles visibility.
+calendar on top of the first. The resident server holds an `flock` on a pidfile in
+`$XDG_RUNTIME_DIR`, and a click that finds the lock taken sends the pid in it
+**`SIGUSR1`**, which toggles visibility.
 
-- **A stale pidfile is treated as "not running"**, not as an error (probed with
-  `os.kill(pid, 0)`), so a crash or a reboot can never wedge the toggle into never
-  opening again; a click in that state starts a fresh server instead.
-- **`SIGTERM` is handled via `GLib.unix_signal_add`** rather than left to the
-  default disposition, so the `finally` runs and the pidfile is removed.
-  `unix_signal_add` defers to the main loop instead of running Python inside a
-  signal handler.
+- **The lock says who the server is, not the pid**, so a pidfile left by a crash is
+  harmless: the lock is free, and the click starts a fresh server. The file is
+  never removed, because deleting a locked file would let two servers each hold a
+  lock on a different one.
+- **The lock is taken before GTK is imported.** Writing the pidfile only once the
+  window was built left some 300 ms in which a second start did not see the first.
+- **`SIGUSR1` is ignored until the real handler is installed**, and across the
+  `execv` respawn. Its default action is to kill, so a click landing in either
+  window would otherwise have ended the server.
 
-Verified: open → close → open → close, exactly one resident server across repeated
-`swaymsg reload`s, and the pidfile cleaned up on exit.
+Verified: open → close → open → close, and exactly one resident server across
+repeated `swaymsg reload`s.
 
 The clock's `tooltip` is now `false`. Keeping both was considered and rejected:
 two calendars, one of which vanishes when you try to use it, is worse than one
@@ -3058,7 +3074,8 @@ surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
 | Input | Action |
 |---|---|
 | click the arrows | previous / next month |
-| scroll wheel | previous / next month |
+| scroll wheel | previous / next month, one per notch |
+| touchpad scroll, or a virtual pointer that sends no notches | previous / next month, one per 1.0 of accumulated scroll delta |
 | **Shift** + scroll | previous / next **year** |
 | `PageUp` / `PageDown` | previous / next month |
 | `Shift+PageUp/PageDown` | previous / next year |
