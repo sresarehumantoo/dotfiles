@@ -213,7 +213,7 @@ func TestSwayScriptsCoverEveryLinkedScript(t *testing.T) {
 
 // A LinkSet entry whose SOURCE does not exist in the repo produces a dangling
 // symlink, and dangling is the worst failure mode this module has: config/sway/
-// config's autostart line runs `systemctl --user reload-or-restart
+// sway-autostart runs `systemctl --user reload-or-restart
 // waybar.service`, so a missing config/systemd/user/waybar.service means that
 // command fails and the box comes up with NO BAR AT ALL, silently. The sway
 // config is committed and shared, so the two halves must not be able to drift.
@@ -262,7 +262,7 @@ func TestSwayLinkSourcesAllExist(t *testing.T) {
 }
 
 func TestUnitsStartedBySwayAreLinked(t *testing.T) {
-	config, err := os.ReadFile(filepath.Join("..", "..", "config", "sway", "config"))
+	config, err := os.ReadFile(filepath.Join("..", "..", "config", "sway", "sway-autostart"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,11 +277,11 @@ func TestUnitsStartedBySwayAreLinked(t *testing.T) {
 	units := regexp.MustCompile(`(?m)^[^#\n]*systemctl --user (?:start|reload-or-restart) ([\w-]+\.service)`).
 		FindAllStringSubmatch(string(config), -1)
 	if len(units) == 0 {
-		t.Fatal("config/sway/config starts no unit")
+		t.Fatal("sway-autostart starts no unit")
 	}
 	for _, m := range units {
 		if !linked[core.XDGTarget("systemd", "user", m[1])] {
-			t.Errorf("config/sway/config starts %s, which the module does not link", m[1])
+			t.Errorf("sway-autostart starts %s, which the module does not link", m[1])
 		}
 	}
 }

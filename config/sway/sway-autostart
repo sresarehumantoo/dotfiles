@@ -1,0 +1,93 @@
+#!/bin/sh
+# sway-autostart: the parts of session start that must run in order, which
+# separate exec lines in config/sway/config do not.
+#
+# The config runs this at login and on every reload.
+
+# Keep in step with `set $lock` in config/sway/config.
+lock='swaylock -f -c 1e1e2e'
+
+# The kernel lists a listening socket for as long as a process holds it, so this
+# is true for a frozen compositor and false for a crashed one.
+session_alive() {
+    grep -qF " $1" /proc/net/unix
+}
+
+swaysock_of() {
+    cat "/proc/$1/environ" 2>/dev/null | tr '\0' '\n' | sed -n 's/^SWAYSOCK=//p'
+}
+
+# Keeps one swayidle running until this session's compositor is gone. Not a
+# systemd unit: sessions share the user manager and its environment, so a unit
+# could serve only one of them.
+keep_idle() {
+    exec 9>"$SWAYSOCK.idle"
+    flock -n 9 || return
+
+    # One this script does not look after, such as one from an older config.
+    for pid in $(pgrep -x swayidle); do
+        [ "$(swaysock_of "$pid")" = "$SWAYSOCK" ] && return
+    done
+
+    # The next compositor reuses the name in WAYLAND_DISPLAY. A hard link stays
+    # with this one, so a late start cannot attach to the wrong session.
+    display=$SWAYSOCK.wayland
+    ln -f "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" "$display" || display=$WAYLAND_DISPLAY
+
+    while session_alive "$SWAYSOCK"; do
+        # after-resume relights the outputs on every wake, so a suspend taken
+        # while the 900s timeout had them off cannot come back to a black screen.
+        # It fires twice because a DisplayLink output is still re-enumerating
+        # over USB on the first pass, and misses it. The second pass is
+        # backgrounded: -w blocks swayidle until the command returns, and a
+        # suspend in that window would not lock first.
+        WAYLAND_DISPLAY=$display swayidle -w \
+            timeout 600 "$lock" \
+            timeout 900 'swaymsg "output * power off"' \
+                resume 'swaymsg "output * power on"' \
+            lock "$lock" \
+            before-sleep "$lock" \
+            after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &' \
+            9>&-
+        sleep 2
+        # swayidle exits when it loses D-Bus, and one started before logind is
+        # back never picks up its sleep and lock events. Locking on idle works
+        # without logind, so do not wait forever.
+        session_alive "$SWAYSOCK" && timeout 30 sh -c '
+            until busctl --system get-property org.freedesktop.login1 \
+                /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited
+            do sleep 1; done' >/dev/null 2>&1
+    done
+    rm -f "$display" "$SWAYSOCK.idle"
+}
+
+portals_in_use() {
+    for pid in $(pgrep -x xdg-desktop-por); do
+        sock=$(swaysock_of "$pid")
+        case $sock in
+        "$XDG_RUNTIME_DIR"/*) session_alive "$sock" && return ;;
+        esac
+    done
+    return 1
+}
+
+keep_idle &
+
+# User units and D-Bus services do not see the compositor until this.
+systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway
+
+# Portals live in the user manager, so they survive a logout holding its dead
+# DISPLAY, and waybar's first Settings query then waited 25s for one. Stopped, the
+# next D-Bus request starts them fresh. Those of a live session stay: a reload
+# must not cut off a screen share.
+if ! portals_in_use; then
+    timeout 3 systemctl --user stop xdg-desktop-portal.service 'xdg-desktop-portal-*.service' ||
+        systemctl --user kill -s KILL xdg-desktop-portal.service 'xdg-desktop-portal-*.service'
+    systemctl --user reset-failed 'xdg-desktop-portal*'
+fi
+
+# A compositor crash leaves waybar at its start limit, and systemd would refuse
+# to start it in the next session.
+systemctl --user reset-failed waybar.service
+systemctl --user reload-or-restart waybar.service

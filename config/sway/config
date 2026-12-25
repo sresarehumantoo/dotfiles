@@ -466,7 +466,7 @@ for_window [app_id="nm-connection-editor"] floating enable
 for_window [instance="^RAIL$" title="^RemoteApp Marker Window$"] move scratchpad
 
 ### Idle / lock -----------------------------------------------------------
-# swayidle is started with waybar, in the ordered command under Autostart.
+# swayidle is started by sway-autostart, under Autostart below.
 
 # Lid close → lock (not suspend; logind still handles suspend policy).
 bindswitch --reload --locked lid:on exec $lock
@@ -495,51 +495,11 @@ bindswitch --reload --locked lid:on exec $lock
 # The unit is a full replacement at ~/.config/systemd/user/waybar.service, not a
 # drop-in; that file explains why.
 #
-# One command, because sway does not order separate exec lines:
-# - The environment import comes first. A user unit does not see DISPLAY without it.
-# - swayidle runs from swayidle.service. The arguments at the end are the same
-#   command, run directly when the unit is missing or does not stay up, so that
-#   the session always locks. A swayidle this session already has is left alone.
-# - The portals live in the user manager, so they survive a logout holding its
-#   dead DISPLAY; waybar's first Settings query then waited 25s for one. They are
-#   stopped unless they belong to this session, so a reload leaves a running
-#   screen share alone. The next D-Bus request starts them fresh.
-# - reset-failed clears the start limit a compositor crash leaves on waybar,
-#   which would refuse the start in the next session.
-#
-# after-resume relights the outputs on every wake, so a suspend taken while the
-# 900s timeout had them off cannot come back to a black screen. It fires twice
-# because a DisplayLink output is still re-enumerating over USB on the first
-# pass, and misses it. The second pass is backgrounded: -w blocks swayidle until
-# the command returns, and a suspend in that window would not lock first.
-exec_always sh -c ' \
-    in_session() { \
-        for pid in $(pgrep -x "$1"); do \
-            grep -qszxF "SWAYSOCK=$SWAYSOCK" /proc/$pid/environ && return; \
-        done; \
-        false; \
-    }; \
-    systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP; \
-    dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway; \
-    in_session swayidle || { \
-        systemctl --user reset-failed swayidle.service; \
-        systemctl --user start swayidle.service; \
-        sleep 1; \
-        in_session swayidle || { systemctl --user stop swayidle.service; exec "$0" "$@"; }; \
-    } & \
-    in_session xdg-desktop-por || { \
-        systemctl --user stop xdg-desktop-portal.service "xdg-desktop-portal-*.service"; \
-        systemctl --user reset-failed "xdg-desktop-portal*"; \
-    }; \
-    systemctl --user reset-failed waybar.service; \
-    systemctl --user reload-or-restart waybar.service' \
-swayidle -w \
-    timeout 600  "$lock" \
-    timeout 900  'swaymsg "output * power off"' \
-        resume   'swaymsg "output * power on"' \
-    lock         "$lock" \
-    before-sleep "$lock" \
-    after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &'
+# sway-autostart starts the bar, after swayidle, the environment import and the
+# portal cleanup, which have to happen in that order. It is also found next to
+# this file, because the config is a live link and can be newer than the links in
+# ~/.local/bin. Without swayidle the session never locks by itself.
+exec_always sh -c 'for s in "$HOME/.local/bin/sway-autostart" "$(dirname "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/sway/config")")/sway-autostart"; do [ -x "$s" ] && exec "$s"; done'
 
 # SwayFX visual effects — blur, rounded corners, shadows, animations.
 #

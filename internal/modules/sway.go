@@ -36,15 +36,14 @@ func (SwayModule) Links() core.LinkSet {
 		// (upstream Alexays/Waybar#2065) and as a bare exec_always child
 		// nothing restarted it -- the bar was once gone for 21h.
 		//
-		// ⚠ config/sway/config's autostart calls `systemctl --user
+		// ⚠ config/sway/sway-autostart calls `systemctl --user
 		// reload-or-restart waybar.service`, so this link is NOT optional on a
 		// sway box: without it that line fails and there is no bar at all.
 		{Src: core.ConfigPath("systemd", "user", "waybar.service"),
 			Dst: core.XDGTarget("systemd", "user", "waybar.service")},
-		// Restarts swayidle, which locks the session. config/sway/config runs
-		// swayidle itself when this link is missing.
-		{Src: core.ConfigPath("systemd", "user", "swayidle.service"),
-			Dst: core.XDGTarget("systemd", "user", "swayidle.service")},
+		// Runs at login and on reload: swayidle, the environment import, the
+		// portal cleanup and waybar, in order.
+		{Src: core.ConfigPath("sway", "sway-autostart"), Dst: core.HomeTarget(".local", "bin", "sway-autostart")},
 		// swaync is the active notification daemon. mako stays installed and
 		// managed as a one-line fallback (see the autostart block in
 		// config/sway/config) — mako cannot animate, which is why it lost.
@@ -139,7 +138,7 @@ func (SwayModule) Links() core.LinkSet {
 
 // Scripts that must be executable at the source, since a symlink inherits the
 // target's mode (same reason as devtools).
-var swayScripts = []string{"sway-powermenu", "sway-brightness", "sway-calendar", "sway-fx", "sway-workspaces", "sway-monocle", "sway-controlcenter", "sway-tray-filter", "sway-bar-click", "sway-network"}
+var swayScripts = []string{"sway-autostart", "sway-powermenu", "sway-brightness", "sway-calendar", "sway-fx", "sway-workspaces", "sway-monocle", "sway-controlcenter", "sway-tray-filter", "sway-bar-click", "sway-network"}
 
 // swayLegacyScripts are helpers this module used to link and no longer does.
 //
@@ -513,7 +512,7 @@ func removeEmptyFiles(paths []string) {
 	}
 }
 
-// reloadUserSystemd makes systemd notice our units being linked or removed.
+// reloadUserSystemd makes systemd notice waybar.service being linked or removed.
 //
 // Best-effort and never fatal, deliberately: this runs on boxes where there is
 // no user manager to talk to at all (a container, a chroot, an install done
