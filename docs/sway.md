@@ -3,7 +3,7 @@
 The `sway` module links a complete [sway](https://swaywm.org/) Wayland desktop:
 the compositor config, a [waybar](https://github.com/Alexays/Waybar) status bar,
 [swaync](https://github.com/ErikReider/SwayNotificationCenter) notifications, and
-four helper scripts.
+its helper scripts.
 
 **During `install all`, the whole module no-ops when `sway` is not on `PATH`**,
 including `Status()`, which reports nothing rather than "missing". Installing on
@@ -78,11 +78,11 @@ strings, so a missing patch known by function name goes unreported there.
 | `config/waybar/config` | `~/.config/waybar/config` |
 | `config/waybar/style.css` | `~/.config/waybar/style.css` |
 | `config/systemd/user/waybar.service` | `~/.config/systemd/user/waybar.service` |
-| `config/systemd/user/swayidle.service` | `~/.config/systemd/user/swayidle.service` |
 | `config/swaync/config.json` | `~/.config/swaync/config.json` |
 | `config/swaync/style.css` | `~/.config/swaync/style.css` |
 | `config/mako/config` | `~/.config/mako/config` |
 | `config/swayosd/style.css` | `~/.config/swayosd/style.css` |
+| `config/sway/sway-autostart` | `~/.local/bin/sway-autostart` |
 | `config/sway/sway-powermenu` | `~/.local/bin/sway-powermenu` |
 | `config/sway/sway-brightness` | `~/.local/bin/sway-brightness` |
 | `config/sway/sway-calendar` | `~/.local/bin/sway-calendar` |
@@ -96,7 +96,7 @@ strings, so a missing patch known by function name goes unreported there.
 | `config/sway/sway-tray-filter` | `~/.local/bin/sway-tray-filter` |
 | `config/sway/sway-bar-click` | `~/.local/bin/sway-bar-click` |
 
-The nine scripts are `chmod 0755` at the **source** before linking, because a
+The scripts are `chmod 0755` at the **source** before linking, because a
 symlink inherits its target's mode.
 
 ⚠ Two GTK destinations **rename**: GTK requires `settings.ini` under a
@@ -244,30 +244,34 @@ The working shape is *reload the running instance, and only start one if none is
 running*, which for waybar is `systemctl --user reload-or-restart waybar.service`.
 
 **A user unit does not see the compositor's environment until it is imported**,
-and separate `exec` lines have no order. So everything that depends on it is one
-command, in this order:
+and separate `exec` lines have no order. So `sway-autostart` does everything that
+needs an order, at login and on every reload:
 
-1. Import the environment, for systemd and for D-Bus activation.
-2. Start swayidle, in the background (below).
+1. Start swayidle, in the background (below).
+2. Import the environment, for systemd and for D-Bus activation.
 3. Stop the portals an earlier session left behind, so that waybar's first query
-   does not wait on one. A portal started by this session has its `SWAYSOCK` and
-   is left alone, so a reload does not cut off a screen share.
+   does not wait on one. One that ignores this is killed after 3 seconds. While a
+   portal belongs to a session that is still up, none is stopped, so a reload
+   does not cut off a screen share.
 4. `reset-failed` and start waybar. A compositor crash leaves it at its start
    limit, and systemd would refuse to start it in the next session.
+
+The config can be newer than the links in `~/.local/bin`, so it also looks for the
+script next to the file that `~/.config/sway/config` points to.
 
 **swayidle is what locks the session**, on idle, before sleep, and on
 `loginctl lock-session`. It runs with `-w`, so it handles nothing else while one
 of its commands is running: keep them short, or put the slow part in the
 background.
 
-It runs from `swayidle.service`, which restarts it for as long as the compositor
-answers `swaymsg` and gives up once it does not. swayidle exits with status 0 when it
-loses D-Bus as well as at logout, so its exit status cannot tell the two apart.
-The config can be newer than the installed links, so when the unit is missing or
-is not up after a second, sway stops it and runs the same command directly.
-Nothing restarts that one until the next reload. A session that already has a
-swayidle keeps it. Change the timeouts in both `config/sway/config` and the unit;
-a test fails when they differ.
+swayidle exits with status 0 when it loses D-Bus as well as at logout, so
+`sway-autostart` starts it again for as long as the kernel lists the compositor's
+IPC socket in `/proc/net/unix`. A frozen compositor is still listed, a crashed one
+is not. A lock on `$SWAYSOCK.idle` keeps it to one per session. It is not a systemd
+unit because all sessions of a user share one manager and one environment there,
+and a second sway, nested or on another VT, needs a swayidle of its own. waybar
+does have that limit: a second session takes over the imported environment, and
+the bar stays with the first.
 
 **`poweralertd`** gives the low battery warning, on machines that have it. It is
 started only if it is not already running, because it survives a logout. Its
