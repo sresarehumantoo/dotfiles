@@ -599,6 +599,11 @@ def test_restart_finishes_what_a_killed_daemon_was_doing(
     assert sway.binds == CONFIG_BINDS
 
 
+def test_server_asks_for_a_restart_only_while_sway_runs(sway, serve):
+    assert serve() == 1
+    assert serve(lambda: setattr(sway, "answers", False)) == 0
+
+
 def test_client_does_the_work_itself_without_a_daemon(monocle, sway, monkeypatch):
     sway.open(1)
     sway.open(2)

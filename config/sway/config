@@ -607,9 +607,12 @@ exec_always sh -c '[ -x "$HOME/.local/bin/sway-calendar" ] && "$HOME/.local/bin/
 # sway-workspaces above — `pgrep -f sway-monocle` matches this very `sh -c`.
 # `--server` takes a file lock and exits if another instance holds it, which is
 # what makes this safe under `exec_always` on every reload.
-# If the last daemon died in monocle, the next one tiles what it left floating
-# and gives the focus keys back.
-exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && "$HOME/.local/bin/sway-monocle" --server &'
+# ⚠ THE LOOP IS THERE BECAUSE THE FOCUS KEYS DEPEND ON THE DAEMON while a
+# workspace is in monocle. If it dies, the next one tiles what it left floating
+# and gives the keys back. `--server` exits 0 when told to stop, when another
+# instance runs and when sway is gone. The swaymsg check ends the loop with the
+# session even if `--server` cannot start at all.
+exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && while ! "$HOME/.local/bin/sway-monocle" --server; do sleep 1; swaymsg -t get_version >/dev/null 2>&1 || break; done &'
 
 # sway-controlcenter as a RESIDENT SERVER, started hidden — the wifi picker behind the
 # bar's network glyph (middle click) and $mod+i. Same argument as sway-calendar

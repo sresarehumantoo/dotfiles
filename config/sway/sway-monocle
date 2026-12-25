@@ -840,7 +840,8 @@ def serve():
         if read_state():
             # Nobody is left to hear a `nop`, so the keys start the client now.
             install_bindings()
-    return 0
+    # The loop in config/sway/config starts another daemon on anything but 0.
+    return 0 if swaymsg("-t", "get_version") is None else 1
 
 
 def batches(stream):

@@ -1811,9 +1811,22 @@ workspace its window is on):
 ### A daemon that dies in monocle is cleaned up after
 
 The state file outlives the daemon, so the next one starts by tiling whatever it
-still lists and handing the focus keys back. `restore()` has to move the focus to
+still lists and handing the focus keys back. The file is written before the first
+window is floated and cleared after the last one is tiled and the keys are back, so
+a daemon killed half way leaves a complete record. `restore()` has to move the focus to
 rebuild the row in order, and puts it back where it was at the end, which also
 keeps the shown window focused when you leave with `$mod+m`.
+
+With a daemon that is killed or crashes, the focus keys do nothing until the next
+one starts, and `$mod+m` only helps on the workspace that is in monocle. The
+`exec_always` line therefore runs the daemon in a loop that starts another after a
+second:
+
+- `--server` exits `0`, which ends the loop, on `SIGTERM`, when another daemon
+  holds the lock, and when sway is gone. If only its event stream breaks it exits
+  `1`.
+- A daemon that cannot start at all is tried once a second. The loop asks
+  `swaymsg` for the version after each failure, so it still ends with the session.
 
 Only one daemon runs because it holds an `flock` on
 `$XDG_RUNTIME_DIR/sway-monocle/server.lock`. The kernel releases it when the
@@ -1957,13 +1970,15 @@ handled inside sway with no process spawned.
 A shadow binding does not start a process either. It is a `nop sway-monocle focus
 left`: sway publishes every binding it runs as a `binding` event, and the daemon
 acts on that one. `$mod+m` and the other client commands reach it as `tick`
-events. One process therefore does all the work, one event at a time, and holding
-a focus key down loses no step.
+events. One process therefore does all the work, so no two steps race. sway
+repeats a held key faster than a step takes, so the daemon handles everything that
+has piled up as one batch and goes straight to the window those presses lead to.
+Handled one by one, the focus kept moving for more than a second after the key was
+released.
 
 With no daemon running the client does the work itself and installs bindings that
-`exec` it. A daemon that stops in monocle switches the keys over to those on its
-way out. One that is killed with `SIGKILL` cannot, and leaves the focus keys dead
-until `$mod+m` is pressed or the next daemon starts.
+`exec` it. A daemon told to stop in monocle switches the keys over to those on its
+way out.
 
 ⚠ The shadowed bindings are read from sway, not hardcoded: `swaymsg -t
 get_config` returns the raw config text, and the script shadows exactly the
