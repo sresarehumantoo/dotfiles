@@ -1756,21 +1756,77 @@ weighed and rejected as a hidden state you cannot see on screen.
 
 > [!CAUTION]
 > **The check runs on every event, not only on `close`.** A window moved to
-> another workspace emits `move`, not `close`; a workspace that shrank while it
-> was not focused is first seen on the `focus` event that brings it back. Both
-> lose windows with no close anywhere in sight, and a `close`-only rule leaves
-> monocle stuck on in both. Verified live for the move case: shown window moved
-> to ws9, ws8's survivor un-floated by itself.
+> another workspace emits `move`, not `close`, and a `close`-only rule leaves
+> monocle stuck on there. Verified live: shown window moved to ws9, ws8's
+> survivor un-floated by itself.
 
 > [!CAUTION]
 > **An empty workspace and an unanswered `swaymsg` must not look the same.**
 > `swaymsg()` here never raises, so a timeout comes back as no tree, and
 > flattened to `[]` that reads exactly like the last window closing, which
-> would tear down a healthy monocle. `windows_for()` returns `None` for "no
+> would tear down a healthy monocle. `windows()` returns `None` for "no
 > answer" and `live_order()` then returns the **recorded** order unchanged;
-> `all_windows_on()` keeps the old flatten-to-`[]`, which is right for the
-> geometry lookups in `show()`/`reconcile()` that only ask "where is this
-> con_id now".
+> `all_windows_on()` flattens it to `[]`, which is right for the geometry
+> lookups in `show()`/`reconcile()` that only ask "where is this con_id now".
+>
+> **No outputs counts as no answer.** Undocking with the panel off leaves sway
+> without an output for a moment, and its tree then lists only its internal
+> `__i3` output and no windows. They all come back with the next output.
+
+### Which windows belong to the stack
+
+Only the windows monocle floated itself, which are the `order` in its state file.
+A window that was already floating, or a dialog that opens later, is not stepped
+to, resized or tiled, and does not count toward the two-window minimum. Neither
+is a sticky window, such as a picture-in-picture one, which follows you between
+workspaces and belongs to none.
+
+A `for_window` rule that matches when the window opens has run by the time the
+daemon looks. One that matches a title set later has not, so the window joins the
+stack first. The daemon therefore checks on `title` events for a stacked window
+that has turned sticky, takes it out and gives it back its own size. A late rule
+that only floats leaves no trace, because the window is floating already, so that
+window stays in the stack.
+
+After every event the daemon compares each monocled workspace with the tree,
+whether or not that workspace has the focus (the event does not say which
+workspace its window is on):
+
+- A **tiled window that appears** joins the stack. On the focused workspace it is
+  floated and shown, as a new client is in dwm. On any other workspace it joins
+  the order but stays tiled under the stack, and the focus stays where it is. It
+  is floated when you step to it, or when you visit the workspace and sway
+  focuses it.
+- A **window that leaves** for another workspace is tiled there.
+
+> [!CAUTION]
+> **Never place a window on a workspace that is not on screen.** `move absolute
+> position` re-homes a floating window onto whichever workspace its output is
+> showing. Measured on sway 1.11: resizing the output while the monocled
+> workspace was hidden moved its shown window onto the visible one.
+> `workspace_rect()` returns `None` for a hidden workspace, and the geometry is
+> corrected on the next visit.
+
+> [!CAUTION]
+> **Do not float an arrival on a workspace without the focus.** `floating enable`
+> raises, and sway does not raise the window it focuses when you switch to a
+> workspace. Measured: the arrival covered the window that had the keyboard.
+
+### A daemon that dies in monocle is cleaned up after
+
+The state file outlives the daemon, so the next one starts by tiling whatever it
+still lists and handing the focus keys back. `restore()` has to move the focus to
+rebuild the row in order, and puts it back where it was at the end, which also
+keeps the shown window focused when you leave with `$mod+m`.
+
+Only one daemon runs per sway because it holds an `flock` on `server.lock` in
+`$XDG_RUNTIME_DIR/sway-monocle/<name of the sway socket>/`, next to the state file.
+Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
+second would have no daemon. The directory of a session that ended stays until
+`$XDG_RUNTIME_DIR` goes. sway names its socket after its pid, so in case a name
+comes back, a state file older than the socket is dropped. The kernel releases the lock when the
+process ends, however it ends, so the file staying behind means nothing. The pid
+inside is there for a human who wants to stop it.
 
 ### Every window is floated, not just the one on show
 
@@ -1827,10 +1883,10 @@ bar is not involved at all: the workspace rect was correct throughout.
 
 - **An output change** (dock plugged or unplugged, mode changed) does emit an
   IPC event (`output`, always `change: "unspecified"`, which no window or
-  workspace event uses). The server reconciles **every workspace in state** on
-  it, not just the focused one: a dock plug moves the area on every output at
-  once, and a workspace you are not looking at would otherwise keep its stale
-  geometry until you switched to it and cycled.
+  workspace event uses). The server reconciles **every visible workspace in
+  state** on it, not just the focused one: a dock plug moves the area on every
+  output at once. A hidden one is corrected by the `focus` event of its next
+  visit.
 - **A layer surface changing its exclusive zone** (waybar restarting taller, a
   panel appearing) emits **nothing**. There is no event to subscribe to, so
   this case is caught opportunistically on the next event of any kind.
@@ -1846,10 +1902,11 @@ Two properties that keep it safe:
   comes back exact).
 - **One attempt per distinct target.** `reconcile()` runs off events a `place()`
   can itself provoke, so a window that *cannot* reach the area (an XWayland
-  client with size hints, a dialog with a max size, and monocle floats every
-  window on the workspace including those) would otherwise be re-placed on
-  every event forever. A memo keyed by con_id holds the last target asked for
-  and is cleared the moment the rects agree.
+  client with size hints, or any window with a maximum size) would otherwise be
+  re-placed on every event forever. A memo keyed by con_id holds the last target asked for
+  and is cleared the moment the rects agree. Every `output` event clears it too: an
+  output that goes and returns can leave the window at its own size with the target
+  unchanged, and nothing may have confirmed the size since the last time.
 
 Measured, one window event after a 40px zone change: old code `h=1138` against
 an `h=1098` area, forever; new code `1138 -> 1098`, and `1098 -> 1138` when the
@@ -1911,6 +1968,15 @@ bindings are in force, handled inside sway with no process spawned.
 get_config` returns the raw config text, and the script shadows exactly the
 `bindsym` lines whose command is `focus <dir>` or `move <dir>`, expanding
 `set $var` first. Rebinding those keys in the config needs no change here.
+
+⚠ They are sent as `mode default bindsym …`. A bare `bindsym` over IPC goes into
+the binding mode that is active, so switching monocle in another mode would leave
+the focus keys there and the shadows in the default one. The one-line form binds
+in the named mode without entering it.
+
+A `swaymsg reload` puts the config's own bindings back while the workspaces stay
+in monocle. sway reports it as a `workspace` event with change `reload`, and the
+daemon installs the shadow bindings again on it.
 
 ### `$mod+t` is the bar-preserving alternative
 
@@ -1975,9 +2041,12 @@ Two bugs found by measuring, both of which look correct in the source:
 Other things that are deliberate: the trail is **weaker than focused and is not
 grown** (giving it the focused chip's padding reflowed the row nine times per
 jump, and the bar visibly convulsed); `MIN_JUMP` means an adjacent switch does
-not animate, so the common case pays no latency; and the server guards itself
-with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches the `sh -c`
-that launches it, the same self-match trap recorded at `exec autotiling`.
+not animate, so the common case pays no latency; a sweep is abandoned as soon as
+another focus change is waiting, so a burst of jumps plays only the last one
+(five quick jumps settle in about 250 ms, down from 1250 ms); and the server
+guards itself with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches
+the `sh -c` that launches it, the same self-match trap recorded at `exec
+autotiling`.
 
 Verify by capturing frames, since 52 ms/frame is fast enough to sample a 245 ms
 sweep:
