@@ -1047,7 +1047,7 @@ percent (`5..100`). Nothing else shows a number; the widget calls
 > forking Vala and carrying a build. Verified by diffing the 0.11.0 source
 > (`apt-get source sway-notification-center`) against upstream `main`.
 
-## ⚠ Five local builds carry patches — read this before upgrading anything
+## ⚠ Local builds carry patches — read this before upgrading anything
 
 Three packages on this box are **local builds installed to `/usr/local/bin`,
 shadowing the Debian package**, and they carry patches that live in this repo.
@@ -1062,8 +1062,12 @@ re-applied.
 | `config/sway/swaync-cc-fade.patch` | swaync 0.11.0 | fade in/out for the control center |
 | `config/sway/swaync-cc-per-output.patch` | swaync 0.11.0 | new `layer-shell-cover-other-outputs` option so the panel doesn't spawn click-catcher blank windows on OTHER outputs (keeps waybar on those outputs clickable) |
 | `config/sway/waybar-onclick-output.patch` | waybar 0.16.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/xdg-desktop-portal-luminous-input-only-layout.patch` | xdg-desktop-portal-luminous 0.1.22 | a session that only sends input gets the whole layout, with no monitor picker |
 
-All five were verified to apply cleanly to a pristine upstream tree, and the
+luminous is the exception: it has no Debian package and lives in
+`~/.local/libexec`, started by a systemd user unit that is not in this repo.
+
+All six were verified to apply cleanly to a pristine upstream tree, and the
 three swaync patches touch disjoint files so their order does not matter.
 
 **Where the stock packages still matter:** all three Debian packages stay
@@ -1080,7 +1084,7 @@ service files and the systemd units, and they are the fallback if
 ### Rebuilding
 
 ```bash
-scripts/sway/build.sh swaync        # or waybar
+scripts/sway/build.sh swaync        # or waybar, xdg-desktop-portal-luminous
 ~/projects/sway-migration/staged/swaync-0.11.0/install.sh          # lists what it would replace
 sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
 ```
@@ -1098,7 +1102,9 @@ start compiling.
 `BUILDINFO` in the staged directory records the source commit, the sha256 of
 each patch and the version of every package in the build image. `install.sh`
 checks `SHA256SUMS`, copies each file it replaces to
-`/var/backups/sway-stack/`, and prints the command that puts them back.
+`/var/backups/sway-stack/`, and prints the command that puts them back. For
+luminous run it without `sudo`: it installs into your home directory and backs
+up to `~/.local/state/sway-stack/`.
 Restart the program (or log in again) to use the new build.
 
 Not in `build.sh` yet:
@@ -1262,6 +1268,30 @@ workspace-number click goes through it.
 `build.sh` turns `auto_features` off and names every feature it wants. With
 `auto`, a missing `-dev` package drops a module from the binary and the build
 still succeeds.
+
+### xdg-desktop-portal-luminous is a local build (0.1.22 + input-only layout)
+
+luminous serves RemoteDesktop under sway, which is how a Deskflow client moves
+the pointer and types here. Most of what the first local build carried is
+upstream as of 0.1.22: the `ConnectToEIS` arguments, a connected socket, the EIS
+region and keymap, and starting the EIS server without a panic. One patch is left,
+for a session that sends input and shares no screen:
+
+- Upstream opens the monitor picker whenever there is more than one output. The
+  answer means nothing to such a session, and an unattended client waits on it.
+- Upstream sizes the pointer area to the far edge of the layout and adds the
+  picked output's offset a second time. Absolute motion then lands in the wrong
+  place unless both start at 0,0. The patch uses one region at 0,0 with the
+  size of the whole layout.
+
+> [!IMPORTANT]
+> **0.1.22 asks before every remote session.** The build it replaces never asked.
+> The dialog offers "always allow" only to a program with an app id, which a
+> Deskflow started from the host usually lacks, and the unit's
+> `ProtectHome=read-only` would stop luminous from saving that answer anyway.
+> `remote_permission_check = false` in
+> `~/.config/xdg-desktop-portal-luminous/config.toml` brings back the silent
+> grant, for every program on the session bus.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 

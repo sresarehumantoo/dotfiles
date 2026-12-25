@@ -19,6 +19,8 @@ Components:
   swaync    SwayNotificationCenter
   swayfx    SwayFX with its own wlroots, scenefx and libraries, for /opt/swayfx
   waybar    Waybar
+  xdg-desktop-portal-luminous
+            RemoteDesktop portal backend, for ~/.local/libexec
 EOF
 }
 
@@ -29,8 +31,10 @@ die() {
 
 # Each component sets version, packages, binary (where the markers are looked
 # for) and markers. markers maps every patch to a string only that patch puts in
-# the binary, or to nothing when it adds no string.
+# the binary, or to nothing when it adds no string. rust names a toolchain image
+# for components that need a newer one than trixie has.
 declare -A markers
+rust=
 
 component_swaync() {
     version=0.11.0
@@ -80,7 +84,7 @@ component_swayfx() {
 build_swayfx() {
     local prefix=/opt/swayfx option
     local fdo=https://gitlab.freedesktop.org
-    fetch src https://github.com/WillPower3309/swayfx.git \
+    fetch src https://github.com/wlrfx/swayfx.git \
         15f4b26dea79d3c294383b4f17ec8d84629e00a4
     fetch src/subprojects/scenefx https://github.com/wlrfx/scenefx.git \
         37ccd723bef49e6891156ffafce8f549f01446cc
@@ -174,6 +178,26 @@ build_waybar() {
     install -Dm0755 -t "$stage/root/usr/local/bin" build/waybar
 }
 
+component_xdg-desktop-portal-luminous() {
+    version=0.1.22
+    binary=home/.local/libexec/xdg-desktop-portal-luminous
+    rust=rust:1.98.0-slim-trixie
+    packages=(
+        clang pkgconf libdrm-dev libegl-dev libgbm-dev libpango1.0-dev
+        libpipewire-0.3-dev libwayland-dev libxkbcommon-dev
+    )
+    markers=([xdg-desktop-portal-luminous-input-only-layout]="No outputs available")
+}
+
+build_xdg-desktop-portal-luminous() {
+    fetch src https://github.com/waycrate/xdg-desktop-portal-luminous.git \
+        fc62470c002e9bd620f2f67bcce9376b5a267bb2
+    apply_patches src
+    cargo build --manifest-path src/Cargo.toml --release --locked -j4
+    install -Dm0755 -t "$stage/home/.local/libexec" \
+        src/target/release/xdg-desktop-portal-luminous
+}
+
 fetch() {
     local dir=$1 url=$2 commit=$3
     git init -q "$dir"
@@ -231,6 +255,9 @@ on_host() {
 
     docker build -t "$image" - <<EOF
 FROM debian:trixie
+${rust:+COPY --from=$rust /usr/local/rustup /usr/local/rustup
+COPY --from=$rust /usr/local/cargo/bin /usr/local/cargo/bin
+ENV RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git patch build-essential ${packages[*]}
 WORKDIR /work
@@ -241,6 +268,10 @@ EOF
     trap 'rm -rf "$tmp"' EXIT
     chmod 0755 "$tmp"
     docker image inspect -f 'image debian:trixie {{.Id}}' debian:trixie >"$tmp/BUILDINFO"
+    if [[ -n $rust ]]; then
+        docker pull -q "$rust"
+        docker image inspect -f "image $rust {{.Id}}" "$rust" >>"$tmp/BUILDINFO"
+    fi
 
     docker run --rm --name "$image" --cpus 6 --memory 7g \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
