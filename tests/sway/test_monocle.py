@@ -141,6 +141,8 @@ class FakeSway:
         match = re.match(r"\[con_id=(\d+)\]\s*(.*)", command)
         if not match or int(match[1]) not in self.windows:
             return None
+        if self.queries_until_no_output == 0:       # sway refuses these with no output
+            return None
         cid = int(match[1])
         window = self.windows[cid]
         for part in (p.strip() for p in match[2].split(",")):
@@ -433,6 +435,18 @@ def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
     assert sway.floating() == {1, 2}
     assert sway.rect(2) == AREA
     assert sway.binds != CONFIG_BINDS
+
+
+def test_daemon_starting_without_an_output_leaves_the_state_for_the_next_one(
+        monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    monocle.enable("1")
+    sway.queries_until_no_output = 0
+    serve({"change": "unspecified"}, lambda: setattr(sway, "queries_until_no_output", None),
+          {"change": "unspecified"})
+    assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
+    assert sway.floating() == {1, 2}
 
 
 def test_unanswered_queries_keep_monocle(monocle, sway, serve):
