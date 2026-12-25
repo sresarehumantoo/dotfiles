@@ -1,20 +1,15 @@
 /* GTK3 CSS: one property it does not know, such as text-transform or filter, discards the whole file. */
-@define-color base     #1e1e2e;
-@define-color mantle   #181825;
 @define-color crust    #11111b;
 @define-color surface0 #313244;
 @define-color surface1 #45475a;
-@define-color surface2 #585b70;
 @define-color text     #cdd6f4;
 @define-color subtext  #a6adc8;
 @define-color overlay  #6c7086;
 @define-color blue     #89b4fa;
 @define-color sapphire #74c7ec;
-@define-color green    #a6e3a1;
 @define-color yellow   #f9e2af;
 @define-color peach    #fab387;
 @define-color red      #f38ba8;
-@define-color mauve    #cba6f7;
 
 /* This panel is not blurred, so text behind it stays sharp and needs a high alpha to disappear. */
 @define-color panel       rgba(11, 11, 17, 0.94);
@@ -72,14 +67,6 @@ button {
 .notification-content {
     padding: 12px 14px;
     background: transparent;
-}
-
-.notification .app-name,
-.app-name {
-    color: @blue;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 0.07em;
 }
 
 .notification .summary,
@@ -152,8 +139,7 @@ button {
     border-color: @hairline;
 }
 
-.notification.low .summary,
-.notification.low .app-name {
+.notification.low .summary {
     color: @subtext;
 }
 
@@ -166,7 +152,6 @@ button {
                 0 8px 28px alpha(@red, 0.28);
 }
 
-.notification.critical .app-name,
 .notification.critical .summary {
     color: @red;
 }
@@ -190,15 +175,6 @@ button {
 .control-center-list,
 .control-center-list-placeholder {
     background: transparent;
-}
-
-.control-center .notification-group-placeholder,
-.notification-placeholder,
-placeholder {
-    color: @overlay;
-    font-size: 12px;
-    letter-spacing: 0.04em;
-    margin: 24px 0;
 }
 
 .control-center scrollbar,
@@ -452,8 +428,7 @@ scrollbar slider:hover {
     font-size: 12px;
 }
 
-.widget-mpris > box > button,
-.widget-mpris-content button {
+.widget-mpris > box > button {
     background: transparent;
     border: none;
     border-radius: 10px;
@@ -462,8 +437,7 @@ scrollbar slider:hover {
     transition: background-color 150ms ease, color 150ms ease;
 }
 
-.widget-mpris > box > button:hover,
-.widget-mpris-content button:hover {
+.widget-mpris > box > button:hover {
     background-color: @tile-hover;
     color: @text;
 }

@@ -1,30 +1,22 @@
 /* GTK3 CSS: one property it does not know, such as transform or filter, discards the whole file. */
-@define-color base     #1e1e2e;
-@define-color mantle   #181825;
 @define-color crust    #11111b;
 @define-color surface0 #313244;
-@define-color surface1 #45475a;
 @define-color text     #cdd6f4;
 @define-color subtext  #a6adc8;
 @define-color overlay  #6c7086;
-@define-color blue     #89b4fa;
-@define-color sapphire #74c7ec;
 @define-color green    #a6e3a1;
 @define-color yellow   #f9e2af;
 @define-color peach    #fab387;
 @define-color red      #f38ba8;
-@define-color mauve    #cba6f7;
 
 /* Tuned to the wallpaper: the bar is blurred and this alpha decides how much of that shows. */
 @define-color pill        rgba(11, 11, 17, 0.60);
 @define-color pill-border rgba(69, 71, 90, 0.55);
-@define-color pill-hover  rgba(205, 214, 244, 0.07);
 
 @define-color pill-edge   rgba(205, 214, 244, 0.07);
 
 @define-color glass-tint  rgba(17, 17, 27, 0.55);
 @define-color glass-edge  rgba(205, 214, 244, 0.30);
-@define-color glass-veil  rgba(205, 214, 244, 0.07);
 
 * {
     /* Regular and Bold only: any other weight falls back to a font without the icons. */
@@ -59,12 +51,6 @@ window#waybar {
     min-height: 26px;
     /* Keep shadows tight: blur covers every pixel a shadow touches. */
     box-shadow: 0 1px 2px rgba(17, 17, 27, 0.50);
-}
-
-window#waybar.empty .modules-center {
-    background-color: transparent;
-    border-color: transparent;
-    box-shadow: none;
 }
 
 .modules-right {
@@ -269,29 +255,17 @@ window#waybar.empty .modules-center {
     font-weight: bold;
 }
 
-#window {
-    color: @subtext;
-    padding: 0 12px;
-    font-style: italic;
-}
-
 #idle_inhibitor,
 #pulseaudio,
-#backlight,
 #network,
 #custom-network,
 #bluetooth,
-#cpu,
-#memory,
-#temperature,
 #battery,
 #tray,
 #clock,
-#custom-system,
 #custom-notification,
 #privacy,
-#mpris,
-#custom-power {
+#mpris {
     padding: 0 9px;
     margin: 4px 1px;
     border-radius: 12px;
@@ -308,13 +282,10 @@ window#waybar.empty .modules-center {
 
 #idle_inhibitor:hover,
 #pulseaudio:hover,
-#backlight:hover,
 #network:hover,
 #custom-network:hover,
 #clock:hover,
-#custom-system:hover,
-#custom-notification:hover,
-#custom-power:hover {
+#custom-notification:hover {
     background-color: transparent;
     /* The theme draws hover as a gradient, so a transparent color alone clears nothing. */
     background-image: none;
@@ -335,7 +306,6 @@ window#waybar.empty .modules-center {
 #bluetooth:hover,
 #battery:hover,
 #custom-notification:hover,
-#custom-system:hover,
 #mpris:hover {
     box-shadow: inset 0 0 0 1px @glass-edge,
                 0 2px 5px rgba(17, 17, 27, 0.55);
@@ -361,15 +331,11 @@ window#waybar.empty .modules-center {
 
 #clock { color: @text; font-weight: bold; }
 
-#cpu,
-#memory,
-#temperature,
 #network,
 #custom-network,
 #bluetooth,
 #pulseaudio,
 #mpris,
-#custom-system,
 #idle_inhibitor {
     color: @text;
 }
@@ -429,11 +395,6 @@ window#waybar.empty .modules-center {
     color: @overlay;
 }
 
-#temperature.critical {
-    color: @crust;
-    background-color: @red;
-}
-
 #idle_inhibitor.activated {
     color: @yellow;
 }
@@ -471,32 +432,6 @@ window#waybar.empty .modules-center {
 
 @keyframes blink {
     to { color: @crust; background-color: @red; }
-}
-
-#system {
-    padding: 0;
-}
-
-.system-child {
-    background-color: rgba(49, 50, 68, 0.45);
-}
-
-.system-child:first-child {
-    border-radius: 12px 0 0 12px;
-}
-
-.system-child:last-child {
-    border-radius: 0 12px 12px 0;
-}
-
-#custom-power {
-    color: @red;
-    padding: 0 11px 0 9px;
-}
-
-#custom-power:hover {
-    color: @crust;
-    background-color: @red;
 }
 
 tooltip {
