@@ -9,7 +9,8 @@ Usage: build.sh <component> [output-dir]
 
 Builds a pinned upstream release in a debian:trixie container, applies every
 config/sway/<component>-*.patch, and stages the result in
-<output-dir>/<component>-<version>/ with BUILDINFO, SHA256SUMS and install.sh.
+<output-dir>/<component>-<version>/ with BUILDINFO, SHA256SUMS, SYMLINKS and
+install.sh.
 The default output directory is ~/projects/sway-migration/staged.
 
 The build fails if a patch does not apply, if a patch is not registered in this
@@ -253,6 +254,9 @@ on_host() {
     target=$output/$component-$version
     [[ ! -e $target ]] || die "$target already exists, move it away first"
 
+    # BuildKit keeps a FROM image to itself, and BUILDINFO records its id.
+    docker pull -q debian:trixie
+    [[ -z $rust ]] || docker pull -q "$rust"
     docker build -t "$image" - <<EOF
 FROM debian:trixie
 ${rust:+COPY --from=$rust /usr/local/rustup /usr/local/rustup
@@ -268,10 +272,7 @@ EOF
     trap 'rm -rf "$tmp"' EXIT
     chmod 0755 "$tmp"
     docker image inspect -f 'image debian:trixie {{.Id}}' debian:trixie >"$tmp/BUILDINFO"
-    if [[ -n $rust ]]; then
-        docker pull -q "$rust"
-        docker image inspect -f "image $rust {{.Id}}" "$rust" >>"$tmp/BUILDINFO"
-    fi
+    [[ -z $rust ]] || docker image inspect -f "image $rust {{.Id}}" "$rust" >>"$tmp/BUILDINFO"
 
     docker run --rm --name "$image" --cpus 6 --memory 7g \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -281,6 +282,7 @@ EOF
         "$image" bash /repo/scripts/sway/build.sh --in-container "$component"
 
     install -m0755 "$repo/scripts/sway/install.sh" "$tmp/install.sh"
+    (cd "$tmp" && find . -type l -printf '%p -> %l\n' | LC_ALL=C sort >SYMLINKS)
     sums=$(cd "$tmp" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
     echo "$sums" >"$tmp/SHA256SUMS"
     mv "$tmp" "$target"

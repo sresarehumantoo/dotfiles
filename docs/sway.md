@@ -1114,11 +1114,16 @@ start compiling.
 
 `BUILDINFO` in the staged directory records the source commit, the sha256 of
 each patch and the version of every package in the build image. `install.sh`
-checks `SHA256SUMS`, copies each file it replaces to
-`/var/backups/sway-stack/`, and prints the command that puts them back. For
-luminous run it without `sudo`: it installs into your home directory and backs
+refuses a tree that differs from `SHA256SUMS` and `SYMLINKS`, including files
+listed in neither. It copies what it replaces to `/var/backups/sway-stack/` and
+prints the command that undoes the install before it changes anything. That
+command also removes the files the install added, and needs root too. For
+luminous run both without `sudo`: it installs into your home directory and backs
 up to `~/.local/state/sway-stack/`.
-Restart the program (or log in again) to use the new build.
+
+Restart the program (or log in again) to use the new build. For waybar that is
+`systemctl --user restart waybar.service`: `swaymsg reload` only makes the
+running process read its config again, so the old binary stays.
 
 Not in `build.sh` yet:
 
@@ -1304,7 +1309,9 @@ for a session that sends input and shares no screen:
 > `ProtectHome=read-only` would stop luminous from saving that answer anyway.
 > `remote_permission_check = false` in
 > `~/.config/xdg-desktop-portal-luminous/config.toml` brings back the silent
-> grant, for every program on the session bus.
+> grant, for every program on the session bus. It is a top-level key, not part
+> of a `[table]`. Create the file before luminous starts: it picks the path to
+> read and watch once, and settles on `/etc/xdg` when the file is missing.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
@@ -1325,7 +1332,7 @@ no animations; that stopped being true days before this was built.
 | Session | `/usr/share/wayland-sessions/swayfx.desktop` → `swayfx-session` |
 | Sources | `config/sway/swayfx-session`, `config/sway/swayfx.desktop` |
 | Staged build | `~/projects/sway-migration/staged/swayfx-0.6.2/` + `install.sh` |
-| Versions | SwayFX 0.6.2 + #635 (sway 1.12.0 base) · wlroots 0.20.3 · scenefx 0.5 |
+| Versions | SwayFX 0.6.2 + the two commits of #635 (sway 1.12.0 base) · wlroots 0.20.3 · scenefx 0.5 |
 
 **Nothing is replaced.** `/usr/bin/sway` and `/opt/sway-next` are untouched, so
 GDM offers three entries and a bad SwayFX session is one logout from recovery.
@@ -1379,7 +1386,8 @@ sudo ~/projects/sway-migration/staged/swayfx-0.6.2/install.sh --apply
 Then log out and back in; a running session keeps the old compositor. The
 staged tree includes `swayfx-session` and the GDM entry. `install.sh` replaces
 files one by one, so libraries of an older version stay behind in
-`/opt/swayfx/lib` under their versioned names. Nothing loads them.
+`/opt/swayfx/lib` under their versioned names. Nothing loads them. It also gives
+all of `/opt/swayfx` to root, which an undo keeps.
 
 Everything is pinned to a commit in `build.sh`, including the libraries.
 wlroots' own `.wrap` files say `revision = HEAD`, so a build that lets meson
