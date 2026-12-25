@@ -1798,7 +1798,9 @@ keeps the shown window focused when you leave with `$mod+m`.
 Only one daemon runs per sway because it holds an `flock` on `server.lock` in
 `$XDG_RUNTIME_DIR/sway-monocle/<name of the sway socket>/`, next to the state file.
 Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
-second would have no daemon. The kernel releases the lock when the
+second would have no daemon. The directory of a session that ended stays until
+`$XDG_RUNTIME_DIR` goes. sway names its socket after its pid, so in case a name
+comes back, a state file older than the socket is dropped. The kernel releases the lock when the
 process ends, however it ends, so the file staying behind means nothing. The pid
 inside is there for a human who wants to stop it.
 

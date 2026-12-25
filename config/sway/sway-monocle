@@ -760,12 +760,23 @@ EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
           "unspecified")        # the only change an `output` event reports
 
 
+def left_by_an_earlier_sway():
+    """sway names its socket after its pid, so the name can come back one day, and the
+    window ids in the old state would then belong to other windows."""
+    try:
+        return os.path.getmtime(state_path()) < os.path.getmtime(os.environ["SWAYSOCK"])
+    except (KeyError, OSError):
+        return False
+
+
 def recover():
     """Put back what a daemon that died in monocle left floated and shadowed.
 
     With no output sway refuses to tile anything, so the state stays and sync()
     carries on from it when an output returns.
     """
+    if left_by_an_earlier_sway():
+        write_state({})
     if windows() is None:
         return
     left = read_state()
