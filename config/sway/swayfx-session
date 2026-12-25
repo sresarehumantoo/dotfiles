@@ -85,7 +85,7 @@ fi
 # ⚠ This does NOT put ~/.local/bin on the PATH, and must not be "fixed" to.
 # GDM starts sway without a login shell; everything this desktop calls by name
 # is either in /usr/local/bin or spelled with an absolute $HOME path for exactly
-# that reason. See the custom/power comment in config/waybar/config.
+# that reason.
 export PATH="$PREFIX/bin:$PATH"
 
 # ⚠ "sway", not "swayfx". XDG_CURRENT_DESKTOP is what makes xdg-desktop-portal
