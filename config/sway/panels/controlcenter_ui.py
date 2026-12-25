@@ -6,9 +6,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 from panels.backend import (
     ACT_ACTIVATED, ACT_ACTIVATING, BRIGHTNESS_MIN, BT_START_MS,
     DEV_STATE_ACTIVATED, DEV_STATE_UNAVAILABLE, Audio, Backlight, Bluetooth,
-    NetworkManager, Reader, band_label, boottime_ms, brightness_to_user, dbg,
+    NetworkManager, Reader, band_label, boottime_ms, brightness_to_user,
     friendly_error, signal_level)
-from panels.layer_shell import EDGE_MARGIN, FOCUS_ARM_MS, GAP
+from panels.layer_shell import dbg
 
 APP_ID = "sway-controlcenter"
 
@@ -50,21 +50,6 @@ BT_ICONS = {
 PANEL_WIDTH = 380  # matches swaync's notification-window-width
 LIST_MAX_HEIGHT = 420
 BT_NEAR_MAX_HEIGHT = 160
-
-# Open/close fade, in milliseconds. 180 and ease-out-cubic are not picked here:
-# they are what config/sway/swaync-cc-fade.patch already settled for the control
-# center, and two panels on the same desktop appearing at different speeds reads
-# as one of them being broken. That patch's reasoning applies unchanged -- this
-# fires every time the panel is opened, and 400ms of fade on something you
-# opened in order to click reads as lag rather than polish; ease-out (fast
-# start, gentle settle) makes it feel like it is already arriving as the click
-# lands.
-#
-# ⚠ IT IS A Gtk.Revealer, NOT window opacity. gtk_window_set_opacity is an X11
-# facility and does nothing to a Wayland surface. A revealer also honours
-# `gtk-enable-animations` for free, which is the accessibility setting the
-# swaync patch was careful to respect.
-FADE_MS = 180
 
 # Refresh cadence while the panel is VISIBLE. Nothing runs while it is hidden:
 # the signal subscriptions are dropped and the tick is cancelled, so a resident
@@ -713,58 +698,29 @@ class Row(Gtk.Box):
 # =============================================================================
 #  The panel
 # =============================================================================
-class Panel(Gtk.Window):
+class Panel(layer_shell.LayerPanel):
     def __init__(self, nm, anchor="right"):
-        super().__init__(title="Control Center")
+        super().__init__("Control Center", anchor)
         self.nm = nm
-        self.anchor = anchor
         self.snap = None
         self.audio = Audio()
         self.backlight = Backlight()
         self.expanded = None      # key of the one open row, or None
         self.busy = None          # (key, message) while an action is in flight
         self.error = None
-        self._focus_armed = False
-        self._closing = False
         self._tick = 0
         self._rescan = 0
         self._audio_poll = 0
         self._coalesce = 0
-        self._focus_timer = 0
         self._bt_start_timer = 0
         self._scan_asked = -1
         self._scan_due = False    # scan once the next answer names the device
         self._nm_read = Reader(self.nm.snapshot, self._got_nm)
         self._saved_read = Reader(self.nm.reload_saved, self.refresh)
-        self.set_resizable(False)
 
-        # The surface covers the whole usable area so a click outside the panel
-        # reaches us and can dismiss it, so the OFFSETS live on this box rather
-        # than on the layer surface. See the layer-shell setup in main().
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root = self.panel
         root.get_style_context().add_class("panel")
-        root.set_valign(Gtk.Align.START)
         root.set_size_request(PANEL_WIDTH, -1)
-        root.set_margin_top(GAP)
-        if anchor == "left":
-            root.set_halign(Gtk.Align.START)
-            root.set_margin_start(EDGE_MARGIN)
-        elif anchor == "center":
-            root.set_halign(Gtk.Align.CENTER)
-        else:
-            root.set_halign(Gtk.Align.END)
-            root.set_margin_end(EDGE_MARGIN)
-        self.panel = root
-        # The revealer wraps the PANEL, not the window: the surface spans the
-        # whole usable area and is transparent, so fading the panel box fades
-        # exactly the part anyone can see.
-        self.fade = Gtk.Revealer()
-        self.fade.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
-        self.fade.set_transition_duration(FADE_MS)
-        self.fade.set_valign(Gtk.Align.START)
-        self.fade.set_halign(root.get_halign())
-        self.fade.add(root)
-        self.add(self.fade)
 
         # -- header ----------------------------------------------------------
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -906,10 +862,7 @@ class Panel(Gtk.Window):
         footer.pack_end(settings, False, False, 0)
         root.pack_start(footer, False, False, 0)
 
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-        self.connect("button-press-event", self._on_button_press)
         self.connect("key-press-event", self._on_key)
-        self.connect("focus-out-event", self._on_focus_out)
 
         # WARNING: show_all() UN-HIDES EVERYTHING, INCLUDING WIDGETS THIS PANEL
         # HIDES ON PURPOSE -- an empty VPN section, a password field on a row
@@ -944,16 +897,6 @@ class Panel(Gtk.Window):
         return heading, box
 
     # -- lifecycle -----------------------------------------------------------
-    def is_open(self):
-        """Mapped AND not on its way out -- see hide_panel."""
-        return self.get_visible() and not self._closing
-
-    def toggle_visible(self):
-        if self.is_open():
-            self.hide_panel()
-        else:
-            self.show_panel()
-
     def show_panel(self):
         if self.is_open():
             self.refresh()
@@ -966,14 +909,7 @@ class Panel(Gtk.Window):
         self._saved_read.ask()
         self.refresh()
         self.render()  # the last known state, until those answer
-        # Re-arm the focus guard on EVERY open, not just the first: the spurious
-        # post-map focus-in/focus-out pair happens on every map, so a flag left
-        # armed from the previous showing dismisses this one instantly.
-        self._focus_armed = False
-        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
-        self._closing = False
-        self.show()
-        self.fade.set_reveal_child(True)
+        super().show_panel()
         # Live updates cost nothing while the panel is closed: the
         # subscriptions and both timers exist only between show and hide.
         self.nm.subscribe(self._on_nm_signal)
@@ -989,17 +925,7 @@ class Panel(Gtk.Window):
         self.audio.refresh_volume(self._render_sound)
 
     def hide_panel(self):
-        # ⚠ THE WINDOW STAYS MAPPED FOR THE LENGTH OF THE FADE, so `get_visible`
-        # cannot answer "is the panel open?" on its own -- a toggle pressed
-        # mid-fade-out would compute "it is open, so close it", and the click
-        # would appear to do nothing. `_closing` is what the toggle actually
-        # tests. The swaync control-center fade patch carries the same guard for
-        # the same reason; this is not a new lesson, it is a borrowed one.
-        if self._closing:
-            return
-        self._closing = True
-        self.fade.set_reveal_child(False)
-        GLib.timeout_add(FADE_MS, self._finish_hide)
+        super().hide_panel()
         self.nm.unsubscribe()
         self.bt.unsubscribe()
         self.bt.stop_discovery()
@@ -1008,18 +934,11 @@ class Panel(Gtk.Window):
                 row.clear_password()
         for row in (self.volume_row, self.brightness_row):
             row._release()
-        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll",
-                     "_focus_timer"):
+        for attr in ("_tick", "_rescan", "_coalesce", "_audio_poll"):
             source = getattr(self, attr)
             if source:
                 GLib.source_remove(source)
                 setattr(self, attr, 0)
-
-    def _finish_hide(self):
-        if self._closing:
-            self.hide()
-            self._closing = False
-        return False  # one-shot
 
     def _on_tick(self):
         self.refresh()
@@ -1050,64 +969,6 @@ class Panel(Gtk.Window):
     def _coalesced(self):
         self._coalesce = 0
         self.refresh()
-        return False
-
-    # -- focus and dismissal -------------------------------------------------
-    def _arm_focus_close(self):
-        self._focus_timer = 0
-        self._focus_armed = True
-        return False
-
-    def _on_focus_out(self, *_a):
-        dbg("focus-out armed=%s open=%s", self._focus_armed, self.is_open())
-        if self._focus_armed and self.is_open():
-            self.hide_panel()
-        return False
-
-    def _on_button_press(self, _w, event):
-        """Dismiss on a click outside the panel box.
-
-        Hit-tested geometrically, not by asking whether a child handled the
-        click: the panel's own padding is not a child widget (a Gtk.Box has no
-        event window), so a click on the 6px border arrives here exactly like a
-        click on the wallpaper.
-
-        ⚠ THE RECTANGLE MUST BE TRANSLATED INTO THIS WINDOW'S COORDINATES, AND
-        `self.panel.get_allocation()` IS NOT IN THEM. The panel is wrapped in
-        `self.fade` for the fade-in, and a Gtk.Revealer OWNS A GdkWindow
-        (`get_has_window()` is True, unlike the Gtk.Box it contains) -- so the
-        panel's allocation is expressed relative to the revealer's window and
-        reads x=0, y=0 wherever on screen the panel actually is, while these
-        events arrive in the toplevel's space. Comparing the two made EVERY
-        click on the panel test as outside and dismiss it: measured, a press on
-        the sound slider arrived at (1859, 197) against panel=(0, 0 380x371).
-        The size was right and the origin was not, which is why this looked
-        like a slider bug rather than a hit-test bug -- widgets that consume
-        their own press (buttons, rows, the switch) never reach here and went
-        on working, so only the scale and the labels beside it dismissed.
-        """
-        alloc = self.panel.get_allocation()
-        # ⚠ PyGObject returns a 2-TUPLE here, or None on failure -- NOT the
-        # (ok, x, y) triple the C signature's out-params suggest. Unpacking
-        # three raised ValueError inside the handler, and a handler that raises
-        # returns None, i.e. False, i.e. "propagate" -- so the panel stopped
-        # dismissing on ANY click and looked fixed while being broken the other
-        # way round.
-        origin = self.panel.translate_coordinates(self, 0, 0)
-        if origin is None:
-            # Not realized or not in this hierarchy: no rectangle to test
-            # against. Propagate rather than guess -- a wrong dismissal is the
-            # failure this whole comment is about.
-            return False
-        px, py = origin
-        inside = (px <= event.x < px + alloc.width
-                  and py <= event.y < py + alloc.height)
-        dbg("window press b%d at (%.0f,%.0f) panel=(%d,%d %dx%d) inside=%s",
-            event.button, event.x, event.y,
-            px, py, alloc.width, alloc.height, inside)
-        if not inside:
-            self.hide_panel()
-            return True
         return False
 
     def _on_key(self, _w, event):

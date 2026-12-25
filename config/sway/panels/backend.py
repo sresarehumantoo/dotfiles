@@ -4,7 +4,6 @@ and the backlight. No GTK in here.
 import glob
 import json
 import os
-import sys
 
 from gi.repository import Gio, GLib
 
@@ -137,23 +136,6 @@ def band_label(freq_mhz):
     if freq_mhz:
         return "2.4 GHz"
     return ""
-
-
-DEBUG = bool(os.environ.get("SWAY_CC_DEBUG"))
-
-
-def dbg(fmt, *args):
-    """Trace to stderr under SWAY_CC_DEBUG=1.
-
-    Worth keeping: every interesting failure in a layer-shell panel is about
-    an event that did or did not arrive (the spurious post-map focus-out, a
-    click landing outside the panel box, a dismissal nobody asked for), and
-    none of that is visible from a screenshot -- a hidden panel and a panel
-    that was never shown look identical.
-    """
-    if DEBUG:
-        print("sway-controlcenter: " + (fmt % args if args else fmt), file=sys.stderr,
-              flush=True)
 
 
 def boottime_ms():

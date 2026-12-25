@@ -76,7 +76,7 @@ def test_showing_an_open_panel_only_refreshes(cc, panel):
 def test_hiding_leaves_only_the_fade_timer(cc, panel):
     panel.show_panel()
     panel.hide_panel()
-    assert [timer[0] for timer in cc.GLib.timers.values()] == [cc.FADE_MS]
+    assert [timer[0] for timer in cc.GLib.timers.values()] == [cc.layer_shell.FADE_MS]
 
 
 def test_hiding_ends_a_scrub(cc, panel):
