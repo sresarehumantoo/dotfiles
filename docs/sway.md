@@ -1307,11 +1307,17 @@ for a session that sends input and shares no screen:
 > The dialog offers "always allow" only to a program with an app id, which a
 > Deskflow started from the host usually lacks, and the unit's
 > `ProtectHome=read-only` would stop luminous from saving that answer anyway.
-> `remote_permission_check = false` in
-> `~/.config/xdg-desktop-portal-luminous/config.toml` brings back the silent
-> grant, for every program on the session bus. It is a top-level key, not part
-> of a `[table]`. Create the file before luminous starts: it picks the path to
-> read and watch once, and settles on `/etc/xdg` when the file is missing.
+> So allow it by hand, in `~/.config/xdg-desktop-portal-luminous/whitelist.json`:
+>
+> ```json
+> {"remote":["","org.deskflow.deskflow"]}
+> ```
+>
+> The empty string stands for every program without an app id, not only Deskflow.
+> luminous reads the file once, at the first permission check, so write it before
+> restarting the portal. Invalid JSON brings the prompt back. A program started
+> from a terminal can still be asked, when the terminal's transient scope gives
+> it another app id.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
