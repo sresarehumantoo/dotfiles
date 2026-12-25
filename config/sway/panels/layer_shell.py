@@ -32,7 +32,7 @@ EDGE_MARGIN = 10   # waybar's own margin-left/right, for the left/right anchors
 # unguarded close-on-focus-loss handler dismisses the panel before the first
 # frame -- the process exits 0 with no window and no error. Gating on "have we
 # ever been focused" does not help, because that spurious focus-in already set
-# it. sway-calendar carries the same guard and the full trace.
+# it.
 FOCUS_ARM_MS = 500
 
 # Open/close fade, in milliseconds. 180 and ease-out-cubic are not picked here:
@@ -127,7 +127,8 @@ class LayerPanel(Gtk.Window):
 
         # The surface covers the whole usable area so a click outside the panel
         # reaches us and can dismiss it, so the OFFSETS live on this box rather
-        # than on the layer surface. See init_layer.
+        # than on the layer surface. See init_layer. That click does not pass
+        # through to the window beneath, as with GNOME's shell popovers.
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         root.set_valign(Gtk.Align.START)
         root.set_margin_top(GAP)

@@ -8,8 +8,6 @@ import sys
 from panels import layer_shell  # first: it pins the GTK version
 from gi.repository import Gdk, GLib, Gtk
 
-from panels.layer_shell import EDGE_MARGIN, FOCUS_ARM_MS, GAP
-
 APP_ID = "sway-calendar"
 
 # md-chevron_left / md-chevron_right. Written as escapes, not raw bytes: every
@@ -193,12 +191,9 @@ def month_weeks(year, month, firstweekday):
     return weeks[:WEEKS]
 
 
-class Calendar(Gtk.Window):
+class Calendar(layer_shell.LayerPanel):
     def __init__(self, anchor="center"):
-        super().__init__(title="Calendar")
-        self.set_resizable(False)
-        self.anchor = anchor
-        self._focus_armed = False
+        super().__init__("Calendar", anchor)
         self._scrolled = 0.0   # smooth travel not yet worth a flip
         self._notch_time = None
 
@@ -207,36 +202,8 @@ class Calendar(Gtk.Window):
         self.shown = self.today.replace(day=1)
         self.firstweekday = first_weekday()
 
-        # ⚠ THE SURFACE COVERS THE WHOLE USABLE AREA; THIS BOX IS THE VISIBLE
-        # PANEL. That is what makes click-outside-to-dismiss possible at all — a
-        # surface sized to the panel receives only clicks that land ON the panel,
-        # so a click anywhere else goes to whatever is underneath and we never hear
-        # about it. Covering the area means every click arrives here and
-        # _on_button_press can decide (see it for the inside/outside test).
-        #
-        # Consequence, and it is the intended one: while the calendar is open it is
-        # modal — the dismissing click does not pass through to the window beneath.
-        # GNOME's shell popovers behave the same way.
-        #
-        # The offsets therefore live on this widget, not on the layer surface: the
-        # surface is anchored to all four edges with zero margins, and GAP /
-        # EDGE_MARGIN inset the panel within it. Since the surface's top edge is
-        # the usable area's top (waybar's exclusive zone already subtracted), a
-        # GAP of 6 still lands the panel on y52.
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root = self.panel
         root.get_style_context().add_class("calendar")
-        root.set_valign(Gtk.Align.START)
-        root.set_margin_top(GAP)
-        if anchor == "left":
-            root.set_halign(Gtk.Align.START)
-            root.set_margin_start(EDGE_MARGIN)
-        elif anchor == "right":
-            root.set_halign(Gtk.Align.END)
-            root.set_margin_end(EDGE_MARGIN)
-        else:
-            root.set_halign(Gtk.Align.CENTER)
-        self.panel = root
-        self.add(root)
 
         # Header: ‹  <Month Year>  ›
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -282,82 +249,21 @@ class Calendar(Gtk.Window):
         self.footer.get_style_context().add_class("footer")
         root.pack_start(self.footer, False, False, 0)
 
-        self.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK
-                        | Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
         self.connect("scroll-event", self._on_scroll)
-        self.connect("button-press-event", self._on_button_press)
         self.connect("key-press-event", self._on_key)
-        # ⚠ CLOSE-ON-FOCUS-LOSS MUST BE ARMED ON A TIMER, and the obvious guards
-        # do not work. As an xdg_toplevel a bare focus-out handler was correct
-        # (an xdg_toplevel can, which is what the
-        # retired sway-quickpanel relied on). On a layer surface it is not: traced
-        # with signal logging, the surface emits
-        #     map-event -> focus-in -> focus-out
-        # within milliseconds of mapping, unprompted. So an unguarded handler
-        # quits before the first frame — the script exits 0 instantly with no
-        # window, no output and no error — and gating on "have we ever had focus"
-        # does not help either, because that spurious focus-in already set it.
-        # Hence a short arming delay: ignore focus events during the startup
-        # churn, then behave normally. After the user has clicked the calendar
-        # once, clicking away dismisses it as expected.
-        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
-        self.connect("focus-out-event", self._on_focus_out)
 
         self.redraw()
-
-
-    # -- click outside ----------------------------------------------------
-    def _on_button_press(self, _w, event):
-        """Dismiss on a click that lands outside the panel box.
-
-        Tested against the panel's ALLOCATION rather than by asking "did a child
-        widget handle this?", because the panel's own padding is not a child: the
-        Box has no event window of its own, so a click on the 12px border inside
-        the panel arrives here exactly like a click on the wallpaper. Only the
-        geometry distinguishes them, and dismissing on a click just inside your own
-        border would feel broken.
-        """
-        alloc = self.panel.get_allocation()
-        inside = (alloc.x <= event.x < alloc.x + alloc.width
-                  and alloc.y <= event.y < alloc.y + alloc.height)
-        if not inside:
-            self.hide()
-            return True
-        return False  # let the day/nav buttons see it
+        self.fade.show_all()
 
     # -- visibility -------------------------------------------------------
-    def toggle_visible(self):
-        """Called from the SIGUSR1 handler when the clock is clicked."""
-        if self.get_visible():
-            self.hide()
-            return
+    def show_panel(self):
         # Re-open on the CURRENT month, and re-derive today: a resident server can
         # easily be running from before midnight, in which case the cached
         # self.today would highlight yesterday.
         self.go_today()
-        # Re-arm the focus guard for this showing — see _arm_focus_close. Without
-        # this the second and later opens would inherit an already-armed flag and
-        # die on the same spurious post-map focus-out the first open dodged.
-        self._focus_armed = False
         self._scrolled = 0.0
-        if self._focus_timer:
-            GLib.source_remove(self._focus_timer)
-        self._focus_timer = GLib.timeout_add(FOCUS_ARM_MS, self._arm_focus_close)
-        self.show_all()
-
-    # -- focus ------------------------------------------------------------
-    def _arm_focus_close(self):
-        self._focus_timer = 0
-        self._focus_armed = True
-        return False  # one-shot
-
-    def _on_focus_out(self, *_a):
-        # Ignored during the startup churn described on the connect() above.
-        # Until armed, closing is Escape or a second click on the clock (which the
-        # pidfile toggle handles).
-        if self._focus_armed:
-            self.hide()  # hide, not quit — see the Escape branch in _on_key
-        return False
+        super().show_panel()
 
     # -- state changes ----------------------------------------------------
     def flip_month(self, n):
@@ -437,7 +343,7 @@ class Calendar(Gtk.Window):
             # HIDE, not quit — this process is the resident server, and quitting
             # would throw away the pre-built window that makes the next click
             # instant. The pidfile stays, so the next click still finds us.
-            self.hide()
+            self.hide_panel()
         elif key in (Gdk.KEY_Page_Down, Gdk.KEY_KP_Page_Down):
             self.flip_year(1) if shift else self.flip_month(1)
         elif key in (Gdk.KEY_Page_Up, Gdk.KEY_KP_Page_Up):
@@ -488,6 +394,6 @@ def main(launcher):
     win = Calendar(anchor=anchor)
     layer_shell.init_layer(win, APP_ID)
     if show_now:
-        win.show_all()
+        win.show_panel()
     layer_shell.run(win, launcher, anchor)
     return 0
