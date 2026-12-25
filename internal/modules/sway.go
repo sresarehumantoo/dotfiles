@@ -418,9 +418,8 @@ var localBuilds = map[string][]localPatch{
 		{"swayosd-fade.patch", ".strtab", "SwayosdWindow4fade"},
 	},
 	"waybar": {
-		// forkExec(const string&, const string&); upstream's takes one argument.
-		{"waybar-onclick-output.patch", ".strtab",
-			"_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES9_"},
+		// Not the two-argument forkExec: upstream has that since 0.15.0.
+		{"waybar-onclick-output.patch", ".strtab", "waybar7AModule16setBarOutputName"},
 	},
 }
 
