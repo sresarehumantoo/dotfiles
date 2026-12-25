@@ -757,7 +757,13 @@ EVENTS = ("new", "close", "move", "focus", "floating", "title", "reload",
 
 
 def recover():
-    """Put back what a daemon that died in monocle left floated and shadowed."""
+    """Put back what a daemon that died in monocle left floated and shadowed.
+
+    With no output sway refuses to tile anything, so the state stays and sync()
+    carries on from it when an output returns.
+    """
+    if windows() is None:
+        return
     left = read_state()
     here = focused_workspace()
     for ws_name in left:
