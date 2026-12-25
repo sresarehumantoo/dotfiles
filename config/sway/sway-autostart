@@ -45,7 +45,7 @@ keep_idle() {
             before-sleep "$lock" \
             after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &' \
             9>&-
-        sleep 2
+        sleep 2 9>&-
         # swayidle exits when it loses D-Bus, and one started before logind is
         # back never reacts to `loginctl lock-session`. It still locks on idle
         # and before sleep, so do not wait forever.
