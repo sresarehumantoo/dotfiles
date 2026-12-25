@@ -72,6 +72,29 @@ def test_failure_half_way_still_says_how_to_undo(stage):
     assert tree(home) == {"a.so.1": "old"}
 
 
+def test_second_install_in_the_same_second_keeps_the_first_backup(stage, monkeypatch):
+    stub = stage.parent / "bin"
+    stub.mkdir()
+    (stub / "date").write_text("#!/bin/sh\necho 20260101-000000\n")
+    (stub / "date").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}:{os.environ['PATH']}")
+    first, home = run(stage, "--apply")
+    second, _ = run(stage, "--apply")
+    assert first.returncode == 0, first.stderr
+    assert second.returncode != 0
+    undo(first)
+    assert tree(home) == {"a.so.1": "old"}
+
+
+def test_undo_does_not_bring_back_setuid(stage):
+    old = stage.parent / "home" / "lib" / "a.so.1"
+    old.chmod(0o6755)
+    result, _ = run(stage, "--apply")
+    undo(result)
+    assert old.read_text() == "old"
+    assert old.stat().st_mode & 0o7777 == 0o755
+
+
 def test_refuses_a_file_that_is_not_listed(stage):
     (stage / "home" / "lib" / "extra").write_text("x")
     result, home = run(stage, "--apply")
