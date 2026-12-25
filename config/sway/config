@@ -466,18 +466,7 @@ for_window [app_id="nm-connection-editor"] floating enable
 for_window [instance="^RAIL$" title="^RemoteApp Marker Window$"] move scratchpad
 
 ### Idle / lock -----------------------------------------------------------
-# after-resume relights the outputs on every wake, so a suspend taken while the
-# 900s timeout had them off cannot come back to a black screen. It fires twice
-# because a DisplayLink output is still re-enumerating over USB on the first
-# pass, and misses it. The second pass is backgrounded: -w blocks swayidle until
-# the command returns, and a suspend in that window would not lock first.
-exec swayidle -w \
-    timeout 600  "$lock" \
-    timeout 900  'swaymsg "output * power off"' \
-        resume   'swaymsg "output * power on"' \
-    lock         "$lock" \
-    before-sleep "$lock" \
-    after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &'
+# swayidle is started by sway-autostart, under Autostart below.
 
 # Lid close → lock (not suspend; logind still handles suspend policy).
 bindswitch --reload --locked lid:on exec $lock
@@ -505,10 +494,12 @@ bindswitch --reload --locked lid:on exec $lock
 # WITHOUT the root access the kernel log needs.
 # The unit is a full replacement at ~/.config/systemd/user/waybar.service, not a
 # drop-in; that file explains why.
-# The import comes first and in the same command: waybar exits with "cannot open
-# display" without it. reset-failed clears the start limit a compositor crash
-# leaves behind, which would refuse the start in the next session.
-exec_always sh -c 'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP; systemctl --user reset-failed waybar.service; systemctl --user reload-or-restart waybar.service'
+#
+# sway-autostart starts the bar, after swayidle, the environment import and the
+# portal cleanup, which have to happen in that order. It is also found next to
+# this file, because the config is a live link and can be newer than the links in
+# ~/.local/bin. Without swayidle the session never locks by itself.
+exec_always sh -c 'for s in "$HOME/.local/bin/sway-autostart" "$(dirname "$(readlink -f "${XDG_CONFIG_HOME:-$HOME/.config}/sway/config")")/sway-autostart"; do [ -x "$s" ] && exec "$s"; done'
 
 # SwayFX visual effects — blur, rounded corners, shadows, animations.
 #
@@ -613,7 +604,7 @@ exec_always sh -c '[ -x "$HOME/.local/bin/sway-calendar" ] && "$HOME/.local/bin/
 exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && "$HOME/.local/bin/sway-monocle" --server &'
 
 # sway-controlcenter as a RESIDENT SERVER, started hidden — the wifi picker behind the
-# bar's network glyph (middle click) and $mod+i. Same argument as sway-calendar
+# bar's network glyph (left click) and $mod+i. Same argument as sway-calendar
 # (measured: its client path and this one both cost ~90ms against a ~300ms GTK
 # import, so neither can be spawn-per-click), plus one of its own that the
 # calendar does not have: a cold NetworkManager scan takes SECONDS to
@@ -628,8 +619,8 @@ exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && "$HOME/.local/bin/s
 #
 # ⚠ NO pgrep GUARD, for the same self-match reason as sway-calendar,
 # sway-workspaces and sway-monocle above — `pgrep -f sway-controlcenter` matches the
-# `sh -c` running this very line. The script guards itself: `--server` checks its
-# own pidfile and declines to become a second resident instance, which is what
+# `sh -c` running this very line. The script guards itself: `--server` takes a
+# lock and declines to become a second resident instance, which is what
 # makes this safe under `exec_always` on every `swaymsg reload`.
 exec_always sh -c '[ -x "$HOME/.local/bin/sway-controlcenter" ] && "$HOME/.local/bin/sway-controlcenter" --server --anchor right &'
 
@@ -693,13 +684,6 @@ exec nm-applet --indicator
 # in the tray and nothing changed for it — it still runs and still handles
 # pairing, and blueman-manager is reached from the swaync panel.
 exec blueman-applet
-
-# Hand the session env to D-Bus activated services, then drop the
-# portals the last session left behind. They live in the user manager, not the
-# session, so they survive a logout holding its dead DISPLAY; their backends hit
-# the restart limit, and waybar's first Settings query then waited 25s for one.
-# Stopped, the next D-Bus request starts them fresh with this session's env.
-exec sh -c 'dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway; systemctl --user stop xdg-desktop-portal.service "xdg-desktop-portal-*.service"; systemctl --user reset-failed "xdg-desktop-portal*"'
 
 # Dark appearance for GTK4/libadwaita apps.
 #
