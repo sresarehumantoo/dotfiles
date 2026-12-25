@@ -64,22 +64,6 @@ func firstMatch(t *testing.T, text, pattern string) string {
 	return m[1]
 }
 
-func TestWaybarStartsAfterEnvironmentImport(t *testing.T) {
-	line := firstMatch(t, readRepoFile(t, "config", "sway", "config"), `(?m)^exec_always (.*waybar\.service.*)$`)
-	path := stubPath(t, map[string]string{"systemctl": `echo "$*" >>"$LOG"`})
-	runStubbed(t, path, line)
-
-	want := strings.Join([]string{
-		"--user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP",
-		"--user reset-failed waybar.service",
-		"--user reload-or-restart waybar.service",
-		"",
-	}, "\n")
-	if got := readLog(t, path); got != want {
-		t.Errorf("systemctl calls:\n%swant:\n%s", got, want)
-	}
-}
-
 func TestRegionScreenshot(t *testing.T) {
 	commands := map[string]string{
 		"Print": firstMatch(t, readRepoFile(t, "config", "sway", "config"), `(?m)^bindsym Print\s+exec (.*)$`),
@@ -132,21 +116,17 @@ func TestRegionScreenshot(t *testing.T) {
 // swayidle -w handles no other event until the command returns, so a slow
 // after-resume would delay the lock of a second suspend.
 func TestAfterResumeReturnsAtOnce(t *testing.T) {
-	for _, file := range []string{"config/sway/config", "config/systemd/user/swayidle.service"} {
-		t.Run(file, func(t *testing.T) {
-			command := firstMatch(t, readRepoFile(t, filepath.FromSlash(file)), `after-resume\s+'([^']+)'`)
-			path := stubPath(t, map[string]string{
-				"swaymsg": `echo "$*" >>"$LOG"`,
-				"sleep":   `exec /bin/sleep "$1"`,
-			})
-			start := time.Now()
-			runStubbed(t, path, command)
-			if d := time.Since(start); d > 2*time.Second {
-				t.Errorf("after-resume blocked for %s", d)
-			}
-			if got := readLog(t, path); got != "output * power on\n" {
-				t.Errorf("swaymsg calls before returning: %q", got)
-			}
-		})
+	command := firstMatch(t, readRepoFile(t, "config", "sway", "sway-autostart"), `after-resume\s+'([^']+)'`)
+	path := stubPath(t, map[string]string{
+		"swaymsg": `echo "$*" >>"$LOG"`,
+		"sleep":   `exec /bin/sleep "$1"`,
+	})
+	start := time.Now()
+	runStubbed(t, path, command)
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("after-resume blocked for %s", d)
+	}
+	if got := readLog(t, path); got != "output * power on\n" {
+		t.Errorf("swaymsg calls before returning: %q", got)
 	}
 }

@@ -269,17 +269,23 @@ EOF
 
     mkdir -p "$output"
     tmp=$(mktemp -d "$output/.$component-XXXXXX")
-    trap 'rm -rf "$tmp"' EXIT
+    trap '[[ ! -s $tmp/cid ]] || docker rm -f "$(<"$tmp/cid")" >/dev/null 2>&1 || true
+        rm -rf "$tmp"' EXIT
     chmod 0755 "$tmp"
     docker image inspect -f 'image debian:trixie {{.Id}}' debian:trixie >"$tmp/BUILDINFO"
     [[ -z $rust ]] || docker image inspect -f "image $rust {{.Id}}" "$rust" >>"$tmp/BUILDINFO"
 
-    docker run --rm --name "$image" --cpus 6 --memory 7g \
+    # In the background because docker run does not stop on Ctrl-C, and wait does.
+    # The trap removes the container by id, not by name: the name may belong to a
+    # build that was already running.
+    docker run --rm --name "$image" --cidfile "$tmp/cid" --cpus 6 --memory 7g \
         --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$repo/scripts/sway:/repo/scripts/sway:ro" \
         -v "$repo/config/sway:/repo/config/sway:ro" \
         -v "$tmp:/out" \
-        "$image" bash /repo/scripts/sway/build.sh --in-container "$component"
+        "$image" bash /repo/scripts/sway/build.sh --in-container "$component" &
+    wait $!
+    rm "$tmp/cid"
 
     install -m0755 "$repo/scripts/sway/install.sh" "$tmp/install.sh"
     (cd "$tmp" && find . -type l -printf '%p -> %l\n' | LC_ALL=C sort >SYMLINKS)
