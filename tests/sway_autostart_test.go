@@ -250,8 +250,8 @@ func TestSessionsDoNotShareSwayidle(t *testing.T) {
 	first.locker()
 }
 
-// A crashed compositor's name in WAYLAND_DISPLAY goes to the next one, and an old
-// session's swayidle must not end up there.
+// A crashed compositor's name in WAYLAND_DISPLAY goes to the next one, so an old
+// session must not start swayidle again.
 func TestCrashAndLoginAtOnce(t *testing.T) {
 	t.Parallel()
 	h := newSwayHost(t)
