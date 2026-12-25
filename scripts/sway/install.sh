@@ -74,7 +74,8 @@ if [[ $tree == home && $EUID -eq 0 ]]; then
     die "$name installs to your home directory, do not run it as root"
 fi
 
-mkdir -p "$backup/files"
+mkdir -p "$(dirname "$backup")"
+mkdir "$backup" "$backup/files"
 added=()
 for file in "${files[@]}"; do
     if [[ -e $dest/$file || -L $dest/$file ]]; then
@@ -87,7 +88,7 @@ done
 {
     echo "#!/usr/bin/env bash"
     echo "set -euo pipefail"
-    printf 'tar -C %q -c . | tar -C %q -xp --no-same-owner --no-overwrite-dir\n' \
+    printf 'tar -C %q -c --mode=u-s,g-s . | tar -C %q -xp --no-same-owner --no-overwrite-dir\n' \
         "$backup/files" "${dest:-/}"
     if ((${#added[@]})); then
         printf 'rm -f --'
