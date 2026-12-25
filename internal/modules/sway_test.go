@@ -469,12 +469,13 @@ func TestLostPatches(t *testing.T) {
 	swaync := filepath.Join(dir, "swaync")
 	waybar := filepath.Join(dir, "waybar")
 	const cover = "layer-shell-cover-other-outputs"
-	const forkExec = "_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"
+	// Stock waybar has the two-argument forkExec since 0.15.0.
+	const forkExec = "_ZN6waybar4util7command8forkExecERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES9_"
 
 	check("no local builds")
 
 	writeELF(t, swaync, "system-stats "+cover, "sway_notification_center_control_center_cc_fade_value_cb")
-	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec+"S9_")
+	writeELF(t, waybar, "WAYBAR_OUTPUT_NAME", forkExec+"\x00_ZN6waybar7AModule16setBarOutputNameERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")
 	writeELF(t, filepath.Join(dir, "swayosd-server"), "x", "13SwayosdWindow4fade")
 	check("every patch applied")
 

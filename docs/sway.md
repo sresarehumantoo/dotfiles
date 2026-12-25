@@ -1060,7 +1060,7 @@ percent (`5..100`). Nothing else shows a number; the widget calls
 > forking Vala and carrying a build. Verified by diffing the 0.11.0 source
 > (`apt-get source sway-notification-center`) against upstream `main`.
 
-## ⚠ Five local builds carry patches — read this before upgrading anything
+## ⚠ Local builds carry patches — read this before upgrading anything
 
 Three packages on this box are **local builds installed to `/usr/local/bin`,
 shadowing the Debian package**, and they carry patches that live in this repo.
@@ -1074,9 +1074,13 @@ re-applied.
 | `config/sway/swaync-system-stats.patch` | swaync 0.11.0 | the `system-stats` widget (cpu / memory / temperature / **battery**) |
 | `config/sway/swaync-cc-fade.patch` | swaync 0.11.0 | fade in/out for the control center |
 | `config/sway/swaync-cc-per-output.patch` | swaync 0.11.0 | new `layer-shell-cover-other-outputs` option so the panel doesn't spawn click-catcher blank windows on OTHER outputs (keeps waybar on those outputs clickable) |
-| `config/sway/waybar-onclick-output.patch` | waybar 0.12.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/waybar-onclick-output.patch` | waybar 0.16.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/xdg-desktop-portal-luminous-input-only-layout.patch` | xdg-desktop-portal-luminous 0.1.22 | a session that only sends input gets the whole layout, with no monitor picker |
 
-All five were verified to apply cleanly to a pristine upstream tree, and the
+luminous is the exception: it has no Debian package and lives in
+`~/.local/libexec`, started by a systemd user unit that is not in this repo.
+
+All six were verified to apply cleanly to a pristine upstream tree, and the
 three swaync patches touch disjoint files so their order does not matter.
 
 **Where the stock packages still matter:** all three Debian packages stay
@@ -1085,13 +1089,43 @@ service files and the systemd units, and they are the fallback if
 `/usr/local/bin` is ever cleared.
 
 > [!NOTE]
-> **There is a sixth local build, and it is not in this table because it
-> carries no patches:** SwayFX, in `/opt/swayfx`, as an additional GDM session.
-> It is a fork of sway rather than a patched package, so it upgrades on its own
-> schedule and none of the five patches above apply to it. See
-> *SwayFX — the effects build* below.
+> **There is a sixth local build, not in this table:** SwayFX, in
+> `/opt/swayfx`, as an additional GDM session. It is a fork of sway rather than
+> a patched package, and its own patches are listed in *SwayFX — the effects
+> build* below.
 
 ### Rebuilding
+
+```bash
+scripts/sway/build.sh swaync        # or waybar, xdg-desktop-portal-luminous
+~/projects/sway-migration/staged/swaync-0.11.0/install.sh          # lists what it would replace
+sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
+```
+
+`build.sh` builds a pinned upstream commit in a `debian:trixie` container and
+stages the result; it never installs. It applies every
+`config/sway/<component>-*.patch` and stops if one does not apply. It then looks
+for a string from each patch in the finished binary and stops if one is absent.
+That check is there because a swaync rebuilt by hand for the per-output patch
+left out `system-stats` and the fade, and nothing said so: swaync skips a
+widget it does not know, and a missing fade is easy not to notice. A new patch
+file needs an entry in the component's `markers` list, or the build refuses to
+start compiling.
+
+`BUILDINFO` in the staged directory records the source commit, the sha256 of
+each patch and the version of every package in the build image. `install.sh`
+refuses a tree that differs from `SHA256SUMS` and `SYMLINKS`, including files
+listed in neither. It copies what it replaces to `/var/backups/sway-stack/` and
+prints the command that undoes the install before it changes anything. That
+command also removes the files the install added, and needs root too. For
+luminous run both without `sudo`: it installs into your home directory and backs
+up to `~/.local/state/sway-stack/`.
+
+Restart the program (or log in again) to use the new build. For waybar that is
+`systemctl --user restart waybar.service`: `swaymsg reload` only makes the
+running process read its config again, so the old binary stays.
+
+Not in `build.sh` yet:
 
 ```bash
 # swayosd — Rust + meson, needs sassc + libgtk4-layer-shell-dev
@@ -1100,22 +1134,6 @@ tar xzf v0.3.2.tar.gz && cd SwayOSD-0.3.2
 patch -p1 < <dotfiles>/config/sway/swayosd-fade.patch
 meson setup build --prefix=/usr/local --buildtype=release && ninja -C build
 sudo install -m0755 build/src/swayosd-{server,client} /usr/local/bin/
-
-# swaync — Vala + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y sway-notification-center
-apt-get source sway-notification-center && cd sway-notification-center-0.11.0
-patch -p1 < <dotfiles>/config/sway/swaync-system-stats.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-fade.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-per-output.patch
-meson setup build --prefix=/usr/local && ninja -C build
-sudo install -m0755 build/src/swaync{,-client} /usr/local/bin/
-
-# waybar — C++ + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y waybar
-git clone https://github.com/Alexays/Waybar.git && cd Waybar && git checkout 0.12.0
-patch -p1 < <dotfiles>/config/sway/waybar-onclick-output.patch
-meson setup build --buildtype=release -Dexperimental=true && ninja -C build
-sudo install -m0755 build/waybar /usr/local/bin/
 ```
 
 > [!WARNING]
@@ -1149,6 +1167,13 @@ differential: unpatched renders **2** distinct opacity levels, patched renders
 > here, so it would be inert config. The floor lives in `sway-brightness`.
 
 ### swaync is a local build (0.11.0 + three patches)
+
+To see which patches an installed binary carries (all three strings should
+appear, the stock build has none):
+
+```bash
+strings /usr/local/bin/swaync | grep -oE 'system-stats|cc_is_open|layer-shell-cover-other-outputs' | sort | uniq -c
+```
 
 **`system-stats`** is the cpu/memory/temperature readout that used to be waybar's
 `group/system` drawer. It exists because swaync 0.11 has no widget that can show
@@ -1224,67 +1249,73 @@ it. 37 net added lines; verified compiling + applying cleanly to a pristine
 `config/swaync/config.json`; the packaged 0.11.0 binary ignores the unknown
 key, so the config is safe on either build.
 
-### waybar is a local build (0.12.0 + on-click output routing)
+### waybar is a local build (0.16.0 + on-click output routing)
 
-Same upstream release as trixie's `waybar 0.12.0-1`; this build exists to
-close **one gap**: on the packaged binary, a bar module's `on-click` handler
-has no way to know which of the (up to nine, on this dock) bars it fired on.
-`WAYBAR_OUTPUT_NAME` reaches a custom module's `exec` (and has since v0.10.0), but
-`on-click`/`on-scroll`/`on-update` go through a one-argument
-`util::command::forkExec` in `src/AModule.cpp` that does not set it. So a click
-on eDP-1's bar and a click on DVI-I-1's bar produce identical env.
+trixie ships 0.12.0. The build exists to close **one gap**: a bar module's
+`on-click` handler has no way to know which of the (up to nine, on this dock)
+bars it fired on. waybar sets `WAYBAR_OUTPUT_NAME` for a custom module's
+`exec`, but not for `on-click`, `on-scroll` or `on-update`. So a click on
+eDP-1's bar and a click on DVI-I-1's bar produce identical env.
 
 That gap is what made the calendar and control-center panels open on the
-*focused* output rather than the *clicked* one (measured, and recorded in
-`CLAUDE.md`'s multi-monitor bullets). Hovering a bar moves no focus, even with
-focus_follows_mouse on, so the click could not reach the routing decision. With the env var
-threaded through, `sway-bar-click` reads it, focuses that output, and the
-existing "opens on focused output" behavior does the right thing.
+*focused* output rather than the *clicked* one. Hovering a bar moves no focus,
+even with focus_follows_mouse on, so the click could not reach the routing
+decision. With the env var threaded through, `sway-bar-click` reads it, focuses
+that output, and the existing "opens on focused output" behavior does the right
+thing.
 
-The patch has four pieces:
+0.15.0 gained a `forkExec` that takes an output name, so the patch no longer
+carries that part. What is left:
 
-- `include/util/command.hpp`: adds a two-argument `forkExec(cmd, output_name)`
-  that `setenv`s `WAYBAR_OUTPUT_NAME` in the child (matching the shape upstream
-  landed later in `c4982ef`, not present until 0.15.0), keeping the one-arg
-  wrapper for callers that pass no name.
-- `include/AModule.hpp`: adds `std::string output_name_;` plus
-  `setOutputName(...)`, so a module can carry the name of the bar it belongs to.
-- `src/AModule.cpp`: the three `forkExec` call sites (`on-update`,
-  `on-click`/`-release`/etc, `on-scroll-*`) all forward `output_name_`.
-- `src/bar.cpp`: after each `factory.makeModule(...)` (and after the `Group`
-  wrapper is constructed for `group/...` entries), calls
-  `module->setOutputName(output->name)`. This is the one place `Bar` actually
-  knows what output it is drawing on.
+- `include/AModule.hpp`, `src/AModule.cpp`: `setBarOutputName()`, and the three
+  `forkExec` calls (`on-update`, clicks, scrolls) pass the stored name.
+- `src/bar.cpp`: `Bar` sets the name on each module it creates, groups included.
+  This is the one place that knows which output it is drawing on.
 
-19 net-added lines, applies cleanly to a pristine 0.12.0 checkout, builds with
-the standard `apt build-dep waybar` set. Verified compiled by grepping
-`WAYBAR_OUTPUT_NAME` out of the built binary.
+`setBarOutputName` is a symbol in the finished binary, which is what
+`build.sh` checks for. `WAYBAR_OUTPUT_NAME` proves nothing: the stock binary
+contains it too.
 
 `config/sway/sway-bar-click` is the userspace half. It reads the env var, does
 `swaymsg focus output "$WAYBAR_OUTPUT_NAME"`, and `exec "$@"`. On an unpatched
 waybar the variable is unset and it reduces to a plain `exec`; the same config
-works either way, the patched build just makes the focus-transfer step actually
-happen. Every panel-opening handler in `config/waybar/config` (calendar, control
-center, swaync toggle/dismiss, powermenu) and every workspace-number click goes
-through it.
+works either way. Every panel-opening handler in `config/waybar/config`
+(calendar, control center, swaync toggle/dismiss, powermenu) and every
+workspace-number click goes through it.
 
-The compositor never sees a stray focus command on the unpatched build, and a
-click that would have opened a panel on the focused output does so as before;
-the shape is graceful in both directions.
+`build.sh` turns `auto_features` off and names every feature it wants. With
+`auto`, a missing `-dev` package drops a module from the binary and the build
+still succeeds.
 
-> [!NOTE]
-> **Why not simply build waybar 0.15.0?** Upstream added its own two-argument
-> `forkExec` there (`c4982ef`, Feb 2026), so the patch would shrink to just the
-> `AModule`/`bar.cpp` half. The reason to stay on 0.12.0 is that it is what
-> trixie ships and what every other layout/CSS/module here has been measured
-> against, and 0.13.0 → 0.15.0 span eight months of behavior changes that are not
-> worth surveying to shave a few lines off a one-time patch. Revisit when
-> trixie's `waybar` version moves.
+### xdg-desktop-portal-luminous is a local build (0.1.22 + input-only layout)
+
+luminous serves RemoteDesktop under sway, which is how a Deskflow client moves
+the pointer and types here. Most of what the first local build carried is
+upstream as of 0.1.22: the `ConnectToEIS` arguments, a connected socket, the EIS
+region and keymap, and starting the EIS server without a panic. One patch is left,
+for a session that sends input and shares no screen:
+
+- Upstream opens the monitor picker whenever there is more than one output. The
+  answer means nothing to such a session, and an unattended client waits on it.
+- Upstream sizes the pointer area to the far edge of the layout and adds the
+  picked output's offset a second time. Absolute motion then lands in the wrong
+  place unless both start at 0,0. The patch uses one region at 0,0 with the
+  size of the whole layout.
+
+> [!IMPORTANT]
+> **0.1.22 asks before every remote session.** The build it replaces never asked.
+> The dialog offers "always allow" only to a program with an app id, which a
+> Deskflow started from the host usually lacks, and the unit's
+> `ProtectHome=read-only` would stop luminous from saving that answer anyway.
+> `remote_permission_check = false` in
+> `~/.config/xdg-desktop-portal-luminous/config.toml` brings back the silent
+> grant, for every program on the session bus. It is a top-level key, not part
+> of a `[table]`. Create the file before luminous starts: it picks the path to
+> read and watch once, and settles on `/etc/xdg` when the file is missing.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
-**Status 2026-08-08: built, validated, NOT YET LOGGED INTO.** The one untested
-thing is DisplayLink; see the go/no-go at the end of this section.
+In daily use, with the DisplayLink dock.
 
 This is the sixth local build, and unlike the five above it is not a patch:
 it is a **fork of sway itself**, in its own prefix, offered as a **third GDM
@@ -1300,8 +1331,8 @@ no animations; that stopped being true days before this was built.
 | Prefix | `/opt/swayfx` (self-contained, 30 MB) |
 | Session | `/usr/share/wayland-sessions/swayfx.desktop` → `swayfx-session` |
 | Sources | `config/sway/swayfx-session`, `config/sway/swayfx.desktop` |
-| Prebuilt | `~/projects/sway-migration/swayfx-0.6/` + `install.sh` |
-| Versions | SwayFX 0.6 (sway 1.12.0 base) · wlroots 0.20.1 · scenefx 0.5 |
+| Staged build | `~/projects/sway-migration/staged/swayfx-0.6.2/` + `install.sh` |
+| Versions | SwayFX 0.6.2 + the two commits of #635 (sway 1.12.0 base) · wlroots 0.20.3 · scenefx 0.5 |
 
 **Nothing is replaced.** `/usr/bin/sway` and `/opt/sway-next` are untouched, so
 GDM offers three entries and a bad SwayFX session is one logout from recovery.
@@ -1314,12 +1345,12 @@ That is the entire reason this was affordable.
 > true of a system-dependency build, **false** once wlroots' own `.wrap`
 > fallbacks are used. It also under-counted: the note names two, there are six.
 >
-> | | trixie | wlroots 0.20.1 needs |
+> | | trixie | wlroots 0.20.3 needs |
 > |---|---|---|
 > | libdrm | 2.4.124 | 2.4.129 |
 > | wayland-server | 1.23.1 | 1.24.0 |
 > | wayland-protocols | 1.44 | 1.47 |
-> | libdisplay-info | 0.2.0 | 0.3.0 |
+> | libdisplay-info | 0.2.0 | 0.2.0 (0.3.0 in 0.20.1; still built here) |
 > | pixman | 0.44.0 | 0.46.0 |
 > | libxkbcommon | 1.7.0 | 1.8.0 |
 >
@@ -1347,105 +1378,56 @@ That is the entire reason this was affordable.
 ### Rebuilding
 
 ```bash
-# Sources: swayfx 0.6 + scenefx 0.5 tarballs, wlroots 0.20.1 tarball.
-# Copies of all three are kept in ~/projects/sway-migration/swayfx-0.6/.
-tar xf swayfx-0.6.tar.gz && tar xf scenefx-0.5.tar.gz
-cd swayfx-0.6 && patch -p1 < <dotfiles>/config/sway/swayfx-close-anim.patch
-patch -p1 < <dotfiles>/config/sway/swayfx-ws-fade-hotplug.patch
-mkdir -p subprojects
-cp -r ../scenefx-0.5 subprojects/scenefx
-cp -r ../wlroots-0.20.1 subprojects/wlroots
-
-# ⚠ HOIST wlroots' OWN WRAPS TO THE TOP LEVEL. Meson resolves subprojects only
-# from the root subprojects/ dir, so with the wraps left inside
-# subprojects/wlroots/subprojects/ the scenefx subproject fails with
-# "Neither a subproject directory nor a wayland.wrap file was found" and is
-# silently disabled — the visible error is then the misleading
-# "Subproject subprojects/scenefx required but not found".
-cp -n subprojects/wlroots/subprojects/*.wrap subprojects/
-
-# ⚠ LDFLAGS, not a wrapper env var — see the CAUTION above.
-# ⚠ The libdrm vendor helpers must be disabled EXPLICITLY. wlroots asks for
-#   `auto_features=disabled` on its libdrm fallback and it does not take; the
-#   Intel bufmgr then builds and GCC 14 rejects the kernel header outright
-#   (`error: packed attribute is unnecessary ... [-Werror=packed]`).
-#   `-Dlibdrm:auto_features=...` is NOT a settable option; name each one.
-#   Do not include `install-test-programs` — it is boolean, not a feature, and
-#   one bad option aborts the whole `meson configure` without applying any.
-LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
-meson setup build --prefix=/opt/swayfx \
-  --force-fallback-for=libdrm,wayland,wayland-protocols,libdisplay-info,pixman \
-  $(for o in intel radeon amdgpu nouveau vmwgfx omap exynos tegra vc4 \
-             etnaviv cairo-tests man-pages valgrind; do
-      printf -- "-Dlibdrm:%s=disabled " $o; done)
-
-ninja -C build
-doas ninja -C build install
-doas install -m0755 <dotfiles>/config/sway/swayfx-session /opt/swayfx/bin/
-doas install -m0644 <dotfiles>/config/sway/swayfx.desktop /usr/share/wayland-sessions/
+scripts/sway/build.sh swayfx
+~/projects/sway-migration/staged/swayfx-0.6.2/install.sh           # lists what it would replace
+sudo ~/projects/sway-migration/staged/swayfx-0.6.2/install.sh --apply
 ```
 
-> [!IMPORTANT]
-> **`swayfx-close-anim.patch` is a LOCAL DELTA (2026-11-02).** Stock 0.6 aborts
-> when a window's close animation finishes and the view never had a saved
-> buffer (`view_remove_saved_buffer: Expected a saved buffer`); joining a Zoom
-> call (XWayland popups) took the whole session down. Upstream wlrfx/swayfx
-> #558 is open. `animation_duration_ms 0` does not avoid it: `add_animation`
-> then calls the same completion callback synchronously. The recipe builds
-> with meson's default `debug` buildtype, so `NDEBUG` is unset and every
-> `sway_assert` is fatal.
->
-> **To rebuild only `sway` (the usual case for a patch):** skip the
-> subprojects and link against the prefix's own libraries, so nothing but the
-> patched code changes. The wlroots wraps are unpinned `revision = HEAD` git
-> clones, so a full rebuild would also pull whatever upstream has that day.
->
-> ```bash
-> export PKG_CONFIG_PATH=/opt/swayfx/lib/x86_64-linux-gnu/pkgconfig:/opt/swayfx/share/pkgconfig
-> LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
->   meson setup build --prefix=/opt/swayfx --wrap-mode=nofallback
-> ninja -C build && install -m0755 build/sway/sway /opt/swayfx/bin/sway
-> ```
->
-> The pre-patch binary is kept at `/opt/swayfx/bin/sway.orig-0.6`. The
-> prebuilt prefix that `~/projects/sway-migration/swayfx-0.6/install.sh`
-> copies carries the patched `sway` too, so a reinstall keeps the fix.
+Then log out and back in; a running session keeps the old compositor. The
+staged tree includes `swayfx-session` and the GDM entry. `install.sh` replaces
+files one by one, so libraries of an older version stay behind in
+`/opt/swayfx/lib` under their versioned names. Nothing loads them. It also gives
+all of `/opt/swayfx` to root, which an undo keeps.
 
-> [!IMPORTANT]
-> **`swayfx-ws-fade-hotplug.patch` is a second LOCAL DELTA (2026-11-14).** After
-> the DisplayLink dock dropped and came back, everything on the workspace that
-> had been on it drew fully transparent: windows in `get_tree` with
-> `visible: true`, new windows included, but `grim` showed only wallpaper.
-> Moving the workspace to another output did not help. Cause: the workspace
-> switch fade in `arrange_output`. `output->prev_active_workspace` still named a
-> workspace that had moved to another output, so the old output faded it out
-> (`to_alpha = 0`), and the output now showing it had no previous workspace and
-> never faded it back in. Container alpha is multiplied by the workspace's, so
-> nothing on it rendered. The patch only fades out a workspace still on the
-> output, forces the active workspace to `to_alpha = 1`, and clears a destroyed
-> workspace from every output's `prev_active_workspace`. Only reachable with
-> `animation_duration_ms > 0`; setting it to 0 is the workaround on a stock
-> build.
->
-> Reproduced headless rather than on the dock: two `create_output` outputs, a
-> window on workspace 1 of the second, `output HEADLESS-2 unplug`, then a
-> `create_output` that `workspace 1 output HEADLESS-2 HEADLESS-3` restores it to.
-> Stock 0.6 draws 0 window pixels on the new output; patched draws the window.
-> The nested sway's `XDG_RUNTIME_DIR` must be short (`/tmp/...`): a long path
-> overflows the 108-byte socket limit and sway aborts at startup. The binary it
-> replaced is kept at `/opt/swayfx/bin/sway.pre-wsfade`.
+Everything is pinned to a commit in `build.sh`, including the libraries.
+wlroots' own `.wrap` files say `revision = HEAD`, so a build that lets meson
+fetch them gets whatever upstream has that day.
 
-> [!TIP]
-> **Recovering a session hit by it without restarting sway:** move the windows
-> off the broken workspace (`focus output <out>; workspace <new>`, then
-> `[con_id=N] move container to workspace <new>`), switch away so the empty
-> workspace is destroyed, and `rename workspace <new> to <old>`.
+What the recipe has to get right, if you change it:
 
-> [!WARNING]
-> **Never pipe `ninja` into `tail`.** The pipeline's exit status is `tail`'s, so
-> a failed build reports success. This wasted a round here: `ninja` had stopped
-> on the libdrm error and the harness recorded exit 0. Redirect to a log file
-> and check `$?`, then `grep FAILED:` the log.
+- **Subprojects go in the top-level `subprojects/`.** Meson does not look in
+  `subprojects/wlroots/subprojects/`. When a dependency of scenefx is missing,
+  meson disables scenefx and reports `Subproject "subprojects/scenefx" required
+  but not found`; the real reason is a few lines further up.
+- **RUNPATH comes from `LDFLAGS`.** See the CAUTION above.
+- **The libdrm vendor helpers are disabled one by one.** wlroots asks for
+  `auto_features=disabled` on its libdrm fallback and meson ignores it. The
+  Intel one then fails to compile with GCC 14.
+- **`-Werror` is off.** Sources are pinned but trixie's headers are not: an
+  expat security update that deprecated a function broke wayland 1.26.
+- **The build type is `debugoptimized`**, so `sway_assert` still aborts, as it
+  did in the earlier `debug` builds, and a coredump has symbols.
+
+Patches, both from sway itself and not yet in SwayFX:
+
+| Patch | sway commit | What it fixes |
+|---|---|---|
+| `swayfx-lock-layer-focus.patch` | `ca71b4c8` | a panel or launcher opened while the screen is locked took the keyboard |
+| `swayfx-lock-xwayland-keyboard.patch` | `be975580` | an X11 menu kept the keyboard after the screen locked |
+
+Two patches carried for 0.6 are gone because upstream has the fixes:
+
+- `swayfx-close-anim.patch` (abort when a window's close animation ended without
+  a saved buffer, which took the session down when joining a Zoom call) is
+  covered by `176cdd69`, pull request #635.
+- `swayfx-ws-fade-hotplug.patch` (workspace left fully transparent after the
+  dock dropped and came back) is covered by `fe392388` and by the checks in
+  `arrange_output` and `workspace_destroy`.
+
+Both were checked in a container with headless outputs. An X11 client that maps
+and unmaps a window in a loop aborts stock 0.6 and does not affect this build.
+Unplugging an output and creating the one its workspace is assigned to leaves
+the window invisible on stock 0.6 and draws it here.
 
 ### What the fork actually adds
 
