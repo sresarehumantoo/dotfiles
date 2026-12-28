@@ -2734,193 +2734,29 @@ on `PATH` holds that object; the nearest shell equivalent (killing `swayidle`)
 would also drop `before-sleep "$lock"`, so a lid-close suspend would stop locking
 the screen. Correct where it is.
 
-### ✅ RESOLVED: the "disjointed corners" at the top right of the panel
+### The corners of the panel
 
-**There were two independent causes, and the one you actually see in normal use
-was the waybar tooltip, not the window border.** Both are fixed:
+Two things have to hold for the round corners of the swaync panel to look right:
 
-| cause | fix | measured |
-|---|---|---|
-| waybar's `custom/notification` **tooltip** rendering over the panel's corner | `"tooltip": false` in `config/waybar/config` | tooltip px over the corner **458 → 0** |
-| `client.focused`'s border/indicator exposed by the panel's **corner radius** | `border-radius: 0` (all four corners) in `config/swaync/style.css` | leaks per corner **7/3/30/0 → 0/0/18*/0** |
+- **The module that opens the panel has no tooltip.** `custom/notification` has
+  `"tooltip": false`. A GTK tooltip is its own surface, not confined to the bar's
+  height. It covered the panel's top-right corner whenever the panel was opened by
+  hand, since the pointer is then still on the button. With no text of its own a
+  tooltip repeats the module's label.
+- **Nothing bright shows in the cut-outs.** With `hide_edge_borders --i3 smart` a
+  lone window has no border under the panel, and the panel's drop shadow dims the
+  ~5px outside its edge. Measured in the worst case (two windows, the right one
+  focused): **0** bright pixels per corner at radius 16. A straight bright segment
+  against a curve catches the eye at a fraction of the contrast it needs elsewhere.
 
-<sub>* the residual 18 is a 1px edge bleed, not a corner cut-out; see below.</sub>
+`control-center-height` has no effect while `fit-to-screen` is true: at 300, 600
+and 900 the panel measured the same height, the output minus the margins.
 
-> [!IMPORTANT]
-> **The border half of this was superseded on 2026-08-09: the panel is rounded
-> again at 16px** (`config/swaync/style.css`), matching fuzzel, the waybar pills
-> and `sway-calendar`. The tooltip fix stands unchanged; that was always the
-> cause you actually saw.
->
-> Two changes since killed the border half. `hide_edge_borders --i3 smart` means
-> a single-window workspace has **no border under the panel at all**, and the
-> panel's drop shadow dims the ~5px band just outside its edge (precisely the
-> band a radius exposes), so the border arrives in the cut-out pre-dimmed
-> instead of undimmed. Re-measured with the worst case rebuilt deliberately (two
-> windows so borders return, rightmost focused so `#89b4fa` runs the full height
-> at x=1908-1909 under the panel edge): bright pixels per corner are **0/0/0/0
-> at radius 16**, identical to squared, peaks 76/76/65/65 vs 76/78/56/56. The
-> shadow does it: same column, panel open vs closed, y≤50 is untouched while
-> y=54 goes (133,175,243) → (67,69,88).
->
-> The measurement tables below are still correct **for the geometry they were
-> taken in**: margins were `top 14 / right 8` then and are `top 5 / right 10`
-> now, and `usable_area.y` is **52** (waybar `height 40 + margin-top 6 +
-> margin-bottom 6`), not the 46 used below, which puts the panel top at y=57 and
-> the window's top border at y=52-53, i.e. *above* the panel, not under it.
-> Re-derive before reusing a number from here.
->
-> ⚠ **Confirm the panel is open before believing a clean corner measurement.** A
-> closed panel measures zero leaks in all four corners and is indistinguishable
-> from a pass; `swaync-client --reload-css` can leave it closed. Assert
-> `swaync-control-center` is in `swaymsg -t get_outputs` → `layer_shell_surfaces`
-> first. That produced a false pass during this very change.
+### Margins: the panels line up with the tiled window
 
-**The tooltip is the one that mattered, and it hid the real story for months.**
-`custom/notification` had `"tooltip": true`, commented as showing swaync's own
-text ("3 Notifications"). That field is **empty when idle**, which is most of the
-time, and waybar then falls back to rendering the module's *own label*, so the
-tooltip was a rounded box containing nothing but a copy of the md-tune glyph you
-were already pointing at. A GTK tooltip is its own surface and is **not** confined
-to waybar's 40px height: this one drew at x≈1855-1910, **y≈46-93**, straight over
-the control center's top-right corner and part of "Clear all". Its rounded corners
-meeting the panel's edge is precisely the "two corners that don't line up" look.
-
-And it was not an edge case: **it was the default view of the panel.** Opening
-the control center by clicking that button leaves the pointer parked on it, so the
-tooltip was on screen *every time the panel was opened by hand*. It vanished only
-when opening via `$mod+n` or after moving the mouse, which is exactly what every
-diagnostic screenshot did, which is why the region kept measuring clean while
-the artifact was plainly visible in use.
-
-> [!TIP]
-> Other modules' tooltips can overlap the panel too; the clock's lands in the
-> same band. That one is left alone: it carries a real calendar, and the clock is
-> not the button that opens the panel, so you have to go out of your way to see
-> them together. The rule is only that **the module which opens the panel must
-> not have a tooltip.**
-
-The rest of this section is the border half. Three of the four things previously
-written about it were wrong, and the corrections are the valuable part.
-
-**The geometry, which is simple and was not.** ⚠ *The numbers in this block are
-the ones in force when the border half was investigated, and both have since
-changed; see the [!IMPORTANT] note at the top of this section. The zone is now
-**52** (the `margin-bottom 6` term was missing), and the gaps are `outer 2` /
-`top -8`, putting a window's top edge at 52.* As measured then:
-
-```
-panel top edge y  =  46 + control-center-margin-top      (linear, no clamp)
-window top edge y =  46 + gaps outer 4 + gaps inner 8  =  58
-```
-
-The focused window's 2px `client.focused` border therefore occupies rows
-**y=58-59**, and its right border occupies **x=1906-1907** (window rect
-`x=12 w=1896`, confirmed via `swaymsg -t get_tree`).
-
-**What was actually wrong with the panel, and what was not:**
-
-- ❌ *"`control-center-margin-top` clamps the panel at y=58 for any value ≥14."*
-  It does not clamp at all. Measured: 0→47, 2→49, 4→51, 6→53, 8→55, 10→57,
-  14→61, exactly linear. The old measurement was reading **the window's border
-  row at y=58**, which never moves, so every margin value looked the same.
-  ⚠ **Identify the panel by its color** (`@panel` over dark content reads
-  `(24,24,36)`) **and across a wide row run, not one column.** A single-column
-  probe at x=1700 manufactured a *second* fake clamp later in this same work
-  (margins 6 and 8 both reporting y=60); the row-wide test
-  (`>300 panel-colored px across x=1500..1900`) is what gave the clean line
-  above. Two different bad measurements, same wrong conclusion.
-- ❌ *"At margin 8 the panel intruded into waybar's exclusive zone."* At 8 the
-  panel top is y=55, well *below* the boundary at 46.
-- ❌ *"14 is the right value, because it keeps the panel clear of the border
-  rows so the corner radius cannot leak them."* True while a corner was rounded,
-  **obsolete now that all four are square.** There is no cut-out, so the panel
-  just covers the border uniformly, and covering it is *better*: at 14 a bright
-  blue line sat in the gap between bar and panel (y=58 reads **177** in blue); at
-  5 the panel covers it and it reads **49**. See *Margins* below for the values
-  that replaced it.
-- ❌ *"A straight-edged stub pokes out of the rounded corners."* That shape was
-  a **GTK tooltip**; see the caution below. With the pointer parked away, row
-  y=58 is continuous full-strength `#89b4fa` `(137,180,250)` across the whole
-  screen, and under the open panel it is a smooth gradient (250 → 177 under the
-  body, easing back to 218 at the corner) with no discontinuity anywhere.
-- ✅ *"It is sway's own window decoration, not drawn by swaync."* Correct, but
-  it was the **indicator**, not the border: an ~11px cream patch at
-  x=1906-1907, y=60-67, peak `(204,187,185)`, i.e. `client.focused`'s
-  `indicator` `#f5e0dc` on the window's right border. The left corner has no
-  equivalent because the window's left border is at x=12, nowhere near the
-  panel.
-
-**The sign was backwards.** This used to be written up as "a translucent panel
-with rounded corners *reveals* what is behind the cut-out". In fact `@panel` is
-94% opaque and is what **conceals** that border, dimming it from
-`(245,224,220)` to `(36,35,47)` everywhere it covers it. The radius leaves the
-first few rows uncovered, and those are the tick. Which is why **both margin
-levers make it worse, measured**:
-
-| change | cream px in corner | peak |
-|---|---|---|
-| `margin-top 14`, `margin-right 8` | 11 | 204 |
-| `margin-right` 14 / 16 / 20 | 60 | 218 / 221 / 224 |
-| `margin-top 26` | indicator exposed 15px instead of 7 | — |
-
-Squaring covers those rows instead of moving them, which is why it works, and it
-had to be applied to **all four** corners, not just the top two.
-
-**Squaring only the top was an incomplete fix.** The first pass reasoned that the
-bottom corners were far from any border, on the assumption that the panel is
-`control-center-height` tall. It is not:
-
-> [!IMPORTANT]
-> **`control-center-height` is inert while `fit-to-screen: true`.** Measured at
-> 300, 600 and 900: the panel is **1130px** every time (y=61..1190), filling the
-> output minus the margins. So `"control-center-height": 600` describes nothing;
-> do not reason about the panel's extent from it.
-
-At 1130px the panel's bottom edge (y=1190) sits just past the window's bottom
-border (y=1186-1187), so the bottom corners clipped it under exactly the same
-geometry as the top. That exposure was measured, judged "faint enough to keep the
-rounding", and it was still plainly visible in use as a bright block welded to a
-rounded corner. **The mismatch is what the eye catches, not the brightness**: a
-straight bright segment against a curve reads as a defect at a fraction of the
-contrast that the same segment needs to be noticed against a straight edge. Pixel
-counts are the wrong metric for deciding whether to keep a radius.
-
-Bright pixels strictly inside the panel, per corner:
-
-| `border-radius` | top-right | bottom-right | bottom-left | top-left |
-|---|---|---|---|---|
-| `18px` (original) | 7 | 3 | 30 | 0 |
-| `0 0 18px 18px` (first pass) | 0 | 3 | 30 | 0 |
-| **`0`** (shipped) | **0** | **0** | **18** | **0** |
-
-The bottom-left residue of 18 is **not** a corner cut-out: it is the border
-bleeding through the panel's own `1px solid @surface0` edge at x=1443, a 1px-wide
-effect no radius change can reach. Every actual cut-out leak is zero.
-
-At full height against the screen's corner the squared panel read as a docked
-sidebar, and inner elements kept their own radius so it still felt soft. *(That
-was the shipped look until 2026-08-09; the outer edge is now rounded at 16px
-again; see the note at the top of this section.)*
-
-> [!TIP]
-> **Parse the stylesheet with the real GTK engine before trusting a reload.** One
-> bad property discards the *entire* file (see the header of
-> `config/swaync/style.css`), so a radius edit that silently broke something else
-> would present as "the panel looks like a stock GTK dialog", not as an error.
-> The one-liner in that header returns `NONE` for the shipped file; `swaync-client
-> --reload-css` then confirms `CSS reload success: true`.
-
-### Margins: the panel is a sibling of the bar island, and both values are derived
-
-Squaring the corners removed the constraint that had pinned `margin-top` at 14,
-which freed the panel to sit where it belongs relative to the bar. It had been
-hanging **17px** below the island with the window's bright blue border line
-stranded in the gap. Both margins are now derived from the bar's own geometry in
-`config/waybar/config`; **re-derive them if that changes**:
-
-**Superseded 2026-08-09: the margins are now zero-ish, and that is the fix, not
-a regression.** The panel is aligned to the *tiled window*, edge for edge:
+The values in `config/swaync/config.json` follow from the gaps in
+`config/sway/config` and the margins in `config/waybar/config`. **Derive them again
+if those change.**
 
 | value | why |
 |---|---|
@@ -2931,127 +2767,34 @@ a regression.** The panel is aligned to the *tiled window*, edge for edge:
 `panel top y = usable_area.y + margin-top`, linear, no clamp.
 
 > [!WARNING]
-> **The old derivation on this page was arithmetically stale, and that is why
-> both panels sat low.** It read `panel top y = 47 + margin-top` (table 0→47,
-> 2→49 … 14→61) and picked 5 to land on y=52. The real zone is **52**: waybar's
-> exclusive zone is `height 40 + margin-top 6 + margin-bottom 6`, and the
-> **margin-bottom was the term left out**. So 5 landed the panel on y=57, five
-> pixels below the window. `sway-calendar` carried the identical error with the
-> identical cause (`GAP = 6`, comment claiming "waybar's 46px (height 40 +
-> margin-top 6)", landing on y=58); it is now `GAP = 0`.
->
 > **Measure the usable area; do not recompute it from the bar's parts.** The
-> exclusive zone includes *both* waybar margins, which is the term that keeps
-> getting dropped. Verified after the fix: window top, swaync top and calendar
-> top all read **y=52**, and swaync's last row is **y=1189**, the window's.
+> exclusive zone is `height 40 + margin-top 6 + margin-bottom 6` = **52**, and the
+> `margin-bottom` is easy to leave out. Window top, swaync top and the top of both
+> layer-shell panels (`GAP = 0`) all measured **y=52**.
 
 > [!WARNING]
-> **Do not reach for the margins to fix a corner artifact while any corner is
-> rounded.** `@panel` is 94% opaque and is what *hides* the window border, so
-> moving the panel off it restores the border to full strength. With `18px`
-> corners, `margin-right` 14/16/20 took the top-right corner from 11 cream pixels
-> to **60**, and `margin-bottom: 20` took the bottom-right from 3 to **60**.
-> Square the corner instead; then the margins are free for layout.
+> **Do not reach for the margins to fix a corner artifact.** `@panel` is 94% opaque
+> and is what *hides* the window border, so moving the panel off it shows the border
+> at full strength: with 18px corners, `margin-right` 14 to 20 took the top-right
+> corner from 11 bright pixels to **60**.
 
 ### The window border itself: `hide_edge_borders --i3 smart`
 
-Squaring the corners stopped the border *leaking through* the panel, but the
-border was still there: a bright `#89b4fa` frame around the whole screen,
-**2876 pixels along the top edge alone**, and against a panel whose outer edge was
-deliberately quiet it was the loudest thing on screen. It kept reading
-as an outline attached to the panel. `hide_edge_borders --i3 smart` in
-`config/sway/config` takes it to **0**, verified with the panel both open and
-closed, and `sway --validate` exits 0.
+Without it, a lone window has a bright `#89b4fa` frame around the whole screen.
+Measured live with `swaymsg`, which a `swaymsg reload` reverts:
 
-> [!IMPORTANT]
-> **This did NOT need a patched sway, and that was the first instinct.** Before
-> reaching for a source build, check whether a config directive already does it,
-> measured live with `swaymsg` (which applies at runtime and is reverted by
-> `swaymsg reload`, so it costs nothing to try):
->
-> | setting | border px, top / bottom / left |
-> |---|---|
-> | baseline | 2876 / 2876 / 2260 |
-> | `hide_edge_borders --i3 smart` | **0 / 0 / 0** |
-> | `default_border none` | 0 / 0 / 0 |
->
-> A fork would have meant carrying a fourth local build and re-patching it on
-> every upstream release, for what one directive does. **The one thing here that
-> genuinely cannot be done in config is rounding the window's own corners or
-> blurring behind it**: plain sway has neither at any setting, and that needs
-> **swayfx** (a fork, not a patch to sway). That is the only reason to build.
+| setting | border px, top / bottom / left |
+|---|---|
+| baseline | 2876 / 2876 / 2260 |
+| `hide_edge_borders --i3 smart` | **0 / 0 / 0** |
+| `default_border none` | 0 / 0 / 0 |
 
-⚠ **`--i3` matters**, and `smart_no_gaps` is the wrong value: it additionally
-requires gaps to be zero, and `gaps inner 8` / `outer 4` mean it would never
-trigger. What it costs is recorded at the directive itself: with one window per
-output on multi-monitor there is now no border anywhere, so it can no longer tell
-you which *screen* has focus. Chosen knowingly over the two alternatives below.
+⚠ **`--i3` matters**, and `smart_no_gaps` is the wrong value: it also requires gaps
+to be zero, so it would never trigger here. The cost: with one window per output
+there is no border anywhere, so it cannot tell you which *screen* has focus.
 
-Levers **not** taken, in case the call is ever revisited:
+Two alternatives, if that cue turns out to matter:
 
-- **Dim the border instead of hiding it**: recolor `client.focused`'s border
-  and indicator to a dark surface tone (`#313244`). Quiets the frame without
-  hiding anything, so the multi-monitor focus cue survives. This is the
-  non-destructive fallback if losing that cue turns out to matter.
-- **Match the indicator to the border**: `client.focused` indicator
-  `#f5e0dc` → `#89b4fa`. Was the minimal fix for the *corner tick* specifically,
-  back when the corners were still rounded; superseded by squaring them.
+- Recolor `client.focused`'s border and indicator to a dark surface tone
+  (`#313244`), which quiets the frame without hiding it.
 - `default_border none`: no borders in any layout, including while tiling.
-
-> [!CAUTION]
-> **Control the cursor position deliberately when screenshotting the bar, and
-> take shots BOTH ways.** Parking it away isolates the compositing question, but
-> it also removes the tooltip, i.e. the thing the user is actually complaining
-> about. Every diagnostic shot in this investigation was taken cursor-parked, so
-> the tooltip never appeared in any of them and got written off as a measurement
-> artifact rather than the defect. A shot that does not reproduce the user's view
-> is not evidence about the user's view. Park with
-> `swaymsg "seat - cursor set 960 600"`; reproduce with the cursor on the button.
-
-> [!CAUTION]
-> **`cursor set` does not reliably produce GTK `:hover` or a tooltip; walk the
-> pointer in with `cursor move`.** After waybar reloads on `SIGUSR2` its new
-> widgets do not pick up a pointer that has not moved since, so an absolute warp
-> lands the cursor on a button that never enters the hover state. This produced a
-> **false pass** on the tooltip fix: zero tooltip pixels, because no enter event
-> ever fired. The reliable recipe, and the proof it worked:
->
-> ```sh
-> swaymsg "seat - cursor set 1884 60"                       # below the target
-> for i in $(seq 7); do swaymsg "seat - cursor move 0 -5"; sleep 0.12; done
-> sleep 2.5                                                 # past the tooltip delay
-> ```
->
-> ⚠ **`cursor set` and `grim -g` DO NOT USE THE SAME COORDINATE SPACE, and the
-> numbers above are right; do not "correct" them.** `grim -g` takes GLOBAL
-> coordinates, so capturing the bar needs the output's offset (`0,120` here);
-> the cursor commands do NOT take that offset, so the bar is at y≈26 for them.
-> Adding the offset to a `cursor set` puts the pointer 120 px below the bar,
-> where it hovers nothing, and the failure is silent, because `cursor set`
-> still returns `success: true`. Cost real time here: it looked exactly like
-> "hover is broken", including on modules whose `:hover` had worked for months,
-> and briefly implicated `seat -` (which is fine; `seat -` and `seat seat0`
-> behave identically). Sweep y and watch for the reaction if in doubt.
->
-> **Always assert the hover state itself**, or you cannot tell "tooltip
-> suppressed" from "pointer never arrived": count waybar's blue `:hover`
-> underline inside the pill (y=34-41, `B > 120 and B > R + 40`). It must be
-> non-zero. Hovering a module with a *known-good* tooltip (the clock) is the
-> control that proves tooltips work at all in that session.
-
-> [!CAUTION]
-> **Do not measure this with an exact RGB match.** That is what produced a wrong
-> "artifact is gone" conclusion during this work. The panel's `box-shadow`
-> alpha-blends whatever is behind it, so counting pixels equal to exactly
-> `#89b4fa` reads **0** while the line is plainly on screen. Compare crops, or
-> match on hue/ratio, not equality. The check that finally worked was "warm
-> pixels in the corner box": `R > 150 and R > B` over x=1898-1913, y=58-95;
-> it separates the cream indicator from both the blue border and the panel.
-
-> [!TIP]
-> **`grim -g` coordinates are NOT screenshot coordinates.** `eDP-1` is at
-> **y=120** in the global space, so a region captured with `grim -g` is the
-> screenshot's y **+120**. Getting this wrong silently captures a different row
-> and looks like the panel moved between shots; it cost real time here. Take a
-> full-screen `grim` and crop in Python instead; check with
-> `swaymsg -t get_outputs`.
