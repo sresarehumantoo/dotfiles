@@ -127,6 +127,24 @@ func TestMissingSwayPackagesResolvesViaPATH(t *testing.T) {
 	}
 }
 
+func TestMissingSwayPackagesSkipsWhatPacmanLacks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pacman"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	missing := missingSwayPackages()
+	for _, pkg := range []string{"poweralertd", "swaynag"} {
+		if slices.Contains(missing, pkg) {
+			t.Errorf("%s has no pacman package but was reported missing", pkg)
+		}
+	}
+	if !slices.Contains(missing, "waybar") {
+		t.Error("waybar has a pacman package and is absent, but was not reported missing")
+	}
+}
+
 // A typelib has no binary, so it cannot be probed on PATH. Without a file-based
 // check every gir1.2-* package would be reported missing forever, and `install
 // sway` would reinstall it on every run.

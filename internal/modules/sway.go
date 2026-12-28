@@ -33,9 +33,9 @@ func (SwayModule) Links() core.LinkSet {
 		{Src: core.ConfigPath("systemd", "user", "waybar.service"),
 			Dst: core.XDGTarget("systemd", "user", "waybar.service")},
 		{Src: core.ConfigPath("sway", "sway-autostart"), Dst: core.HomeTarget(".local", "bin", "sway-autostart")},
-		// The fallback for swaync, see config/sway/config.
 		{Src: core.ConfigPath("swaync", "config.json"), Dst: core.XDGTarget("swaync", "config.json"), Policy: core.PolicySeed},
 		{Src: core.ConfigPath("swaync", "style.css"), Dst: core.XDGTarget("swaync", "style.css"), Policy: core.PolicySeed},
+		// The fallback for swaync, see config/sway/config.
 		{Src: core.ConfigPath("mako", "config"), Dst: core.XDGTarget("mako", "config"), Policy: core.PolicySeed},
 		{Src: core.ConfigPath("swayosd", "style.css"), Dst: core.XDGTarget("swayosd", "style.css")},
 		{Src: core.ConfigPath("fuzzel", "fuzzel.ini"), Dst: core.XDGTarget("fuzzel", "fuzzel.ini")},
@@ -164,9 +164,14 @@ func swayInstalled() bool {
 
 // missingSwayPackages returns the swayPackages whose program is not on PATH.
 // It does not ask the package manager, which knows nothing of a sway built into /opt.
+// A package that this package manager cannot install does not count.
 func missingSwayPackages() []string {
+	mgr, _ := detectPkgManager()
 	var missing []string
 	for _, pkg := range swayPackages {
+		if resolvePkg(mgr, pkg) == "" {
+			continue
+		}
 		if globs, ok := swayPkgGlobs[pkg]; ok {
 			if !pkgFilePresent(globs) {
 				missing = append(missing, pkg)
@@ -230,6 +235,10 @@ func (m SwayModule) Install(ctx context.Context) error {
 				core.AlwaysWarn("some sway packages failed to install: %v", err)
 			}
 		}
+	}
+
+	if _, err := exec.LookPath("poweralertd"); err != nil && core.IsArchBased() {
+		core.Notice("poweralertd is only in the AUR: install it yourself to get battery notifications")
 	}
 
 	core.Info("Linking sway + waybar config...")
