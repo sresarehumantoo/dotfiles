@@ -33,13 +33,9 @@ font pango:IosevkaTerm Nerd Font 10
 
 # Titlebars off. Revert with `normal 2`.
 #
-# ⚠ THE WINDOW TITLE IS NOT DISPLAYED ANYWHERE ON THIS DESKTOP, and this comment
-# has now been wrong twice by claiming otherwise. It used to read "the title is
-# already in waybar's center pill" — true when `modules-center` was
-# `["sway/window"]`, but the center pill now holds the CLOCK
-# (config/waybar/config), so there is no title anywhere: not in a titlebar, not
-# in the bar. That is deliberate, not an oversight. To get it back, put
-# "sway/window" into modules-center and move the clock to modules-right.
+# The window title is not shown anywhere on this desktop, on purpose. To get it
+# back, put "sway/window" into modules-center in config/waybar/config and move the
+# clock to modules-right. That needs `--anchor right` for sway-calendar too.
 #
 # NOTE: tabbed ($mod+w) and stacking ($mod+s) layouts still draw titlebars
 # regardless of this setting — that is why the client.* titlebar background
@@ -64,7 +60,7 @@ default_floating_border pixel 2
 # ⚠ WHAT IT COSTS, and this comment used to sit above `default_border` claiming
 # the opposite: on a MULTI-MONITOR layout with one window per output there is now
 # no border anywhere, so the focused border can no longer tell you which SCREEN
-# has focus. That cue is gone by choice — owen's call, chosen over both dimming
+# has focus. That cue is gone by choice, over both dimming
 # client.focused and dropping borders entirely. If it turns out to matter, the
 # non-destructive alternative is to keep this line off and instead recolor
 # client.focused's border+indicator to a dark surface tone (#313244), which
@@ -73,7 +69,7 @@ default_floating_border pixel 2
 # ⚠ `--i3` MATTERS. Without it sway uses its own semantics for `smart`; the i3
 # flag is the "hide when only one window is visible" behavior intended here.
 # `smart_no_gaps` is NOT the right value: it additionally requires gaps to be
-# zero, and `gaps inner 8` / `outer 4` below mean it would never trigger.
+# zero, and the gaps below mean it would never trigger.
 hide_edge_borders --i3 smart
 
 # ⚠ smart_gaps IS OFF, AND THIS COMMENT HAS NOW ARGUED BOTH WAYS — do not read
@@ -89,7 +85,7 @@ hide_edge_borders --i3 smart
 #   · smart_corner_radius disable  config/sway/sway-fx   — rounded always
 #   · hide_edge_borders --i3 smart  above  — LEFT ON, and it is not part of this
 #     any more. It drops the BORDER on a lone window, which is an independent
-#     aesthetic call owen already made (see its own comment); gaps do not
+#     aesthetic call (see its own comment); gaps do not
 #     re-justify a bright #89b4fa frame around a single window.
 #
 # smart_corner_radius had exactly one job — a window flush to the screen edge
@@ -309,31 +305,18 @@ bindsym $mod+w           layout tabbed
 # and much less useful thing than what this key looks like it should do. With
 # tabbed in the list, one key flips the focused container between the tiling you
 # built and one-window-fills-it, and back, with the arrangement intact.
-# This is the bar-preserving monocle: unlike $mod+m below it keeps waybar
-# visible, at the cost of the tab title row (which sway cannot hide — neither
-# `default_border none` nor `hide_edge_borders` touch it).
+# It costs a tab title row, which neither `default_border none` nor
+# `hide_edge_borders` can hide.
 bindsym $mod+t           layout toggle split tabbed
 bindsym $mod+f           fullscreen
 
 # dwm-style monocle for the focused workspace: the focused window fills the
-# TILING AREA and the focus keys cycle which one is showing. Per workspace, so
-# ws1 can be in monocle while ws2 is tiled.
+# tiling area, with the bar and the gaps left as they are, and the focus keys
+# cycle which one is showing. Not built on `fullscreen`, because every focus
+# command is a no-op while a window is fullscreen.
 #
-# ⚠ THIS KEEPS WAYBAR AND THE GAPS — it is $mod+f that does not. The window is
-# floated onto the workspace's own rect (10,172 1900x1138 here), which sway
-# publishes with the bar's exclusive zone and the gaps already subtracted; a
-# fullscreen window's rect is 0,120 1920x1200, the whole output, bar included.
-# An earlier revision of this comment had it the other way round, from when
-# monocle was built on `fullscreen`; it is not, and cannot be, because every
-# focus command is a no-op while a window is fullscreen. Both measurements are
-# written up in config/sway/sway-monocle.
-#
-# ⚠ IT NEEDS TWO WINDOWS AND IT LETS ITSELF OUT. On a workspace with one window
-# this does nothing (a lone window floated onto the area it already filled is
-# not a mode), and a workspace already in monocle drops out by itself the
-# moment it falls back to one — the survivor returns to the tiling and the
-# focus keys stop being shadowed. So closing down to one and opening another
-# tiles normally; press this again to restack.
+# It needs two tiled windows, and a workspace that falls to one leaves monocle by
+# itself. See docs/sway.md.
 #
 # ⚠ Absolute path for the same GDM/PATH reason as the brightness keys: sway is
 # started without a login shell, so ~/.local/bin is not on its PATH.
@@ -384,9 +367,8 @@ bindsym $mod+Shift+x exec $lock
 # two existed the panel had no opener at all, so a notification that timed out
 # was simply unrecoverable — the history was being kept and never shown.
 #
-# -sw ("skip wait") makes the client start swaync if it is not running rather
-# than blocking; without it this key does nothing at all on the rare occasion
-# the daemon has died, with no feedback.
+# -sw ("skip wait") makes the client give up when swaync is not running. Without
+# it every press would leave a client behind, waiting for the daemon.
 bindsym $mod+n       exec swaync-client -t -sw
 # Push the newest popup off screen without opening the panel — it stays in the
 # control center, so this is "not now", not "delete". swaync has no hide-all,
@@ -395,13 +377,9 @@ bindsym $mod+n       exec swaync-client -t -sw
 bindsym $mod+Shift+n exec swaync-client --hide-latest -sw
 
 ### Network ---------------------------------------------------------------
-# The wifi picker. The pointer route is a MIDDLE click on the bar's network
-# glyph (see "network" in config/waybar/config) — left-click is the control
-# center there, like every other status readout, so this key is the discoverable
-# half of the pair.
-#
-# ⚠ NOT $mod+n, which is already the control center directly above. `i` for
-# internet; it was the free key with any mnemonic at all.
+# sway-controlcenter: wifi, Bluetooth, sound and brightness. The pointer route is
+# a left click on the bar's network or volume glyph. `i` for internet, since
+# $mod+n is swaync.
 # ⚠ Absolute path, for the GDM/PATH reason recorded on the brightness keys.
 bindsym $mod+i       exec $HOME/.local/bin/sway-controlcenter
 
@@ -453,12 +431,8 @@ for_window [title="(?i)^picture.in.picture$"] floating enable, sticky enable
 # `[app_id="sway-calendar"]` criteria can ever match it — floating/border/sticky
 # are all meaningless for it, and it gets no client.focused border at all.
 #
-# It began as a plain toplevel with those three rules, exactly like the
-# quickpanel above. The reason it moved: a Wayland client cannot position its own
-# toplevel, so sway placed it mid-screen and a `swaymsg move absolute position`
-# dragged it under the clock a frame later — VISIBLY. A layer surface takes its
-# position from the initial configure, so there is nothing to move. Full write-up
-# in docs/sway.md and the script's docstring.
+# A Wayland client cannot position its own toplevel, so sway would place it
+# mid-screen and a rule would move it a frame later, visibly. See docs/sway.md.
 for_window [app_id="blueman-manager"]    floating enable
 for_window [app_id="nm-connection-editor"] floating enable
 # A RemoteApp server's invisible helper window, which xfreerdp maps as a black
@@ -540,7 +514,7 @@ exec_always sh -c '[ -x "$HOME/.local/bin/sway-workspaces" ] && "$HOME/.local/bi
 # and waits forever for a daemon that nothing is left to start. So on any
 # session where swaync was not already up, this line hung at login and swaync
 # never started at all: no control center, and the waybar bell silently doing
-# nothing (its `-sw` gives up rather than launching — see config/waybar/config).
+# nothing (its `-sw` gives up rather than launching).
 # Observed live: the hung `swaync-client --reload-config` was still sitting
 # there 24 minutes into the session, sway's exec_always never having returned.
 #

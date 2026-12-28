@@ -247,8 +247,8 @@ in_container() {
 }
 
 on_host() {
-    local output=${1:-$HOME/projects/sway-migration/staged}
-    local repo image target sums
+    local output repo image target sums
+    output=$(realpath -ms "${1:-$HOME/projects/sway-migration/staged}")
     repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
     image=sway-build-$component
     target=$output/$component-$version
@@ -269,8 +269,15 @@ EOF
 
     mkdir -p "$output"
     tmp=$(mktemp -d "$output/.$component-XXXXXX")
-    trap 'while kill -0 "${!:-}" 2>/dev/null && [[ ! -s $tmp/cid ]]; do sleep 0.1; done
-        [[ ! -s $tmp/cid ]] || docker rm -f "$(<"$tmp/cid")" >/dev/null 2>&1 || true
+    trap 'for ((i = 0; i < 100; i++)); do
+            [[ ! -s $tmp/cid ]] && kill -0 "${!:-}" 2>/dev/null || break
+            sleep 0.1
+        done
+        if [[ -s $tmp/cid ]]; then
+            docker rm -f "$(<"$tmp/cid")" >/dev/null 2>&1 || true
+        else
+            kill "${!:-}" 2>/dev/null || true
+        fi
         rm -rf "$tmp"' EXIT
     chmod 0755 "$tmp"
     docker image inspect -f 'image debian:trixie {{.Id}}' debian:trixie >"$tmp/BUILDINFO"

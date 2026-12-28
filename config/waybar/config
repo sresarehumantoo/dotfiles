@@ -156,7 +156,7 @@
     },
 
     "network": {
-        // The signal is only read on this timer, 60 s by default. The battery works the same way.
+        // The signal is only read on this timer, 60 s by default.
         "interval": 5,
         // Without this, a full-tunnel VPN takes the module over, because it owns the default route.
         "interface": "wl*",
@@ -227,7 +227,8 @@
         "format-charging": "{icon}",
         "format-plugged": "󰚥",
         "format-icons": {
-            // waybar gives each icon 100/11 percent: with fewer, 85% already draws a full battery. Keep both the same length.
+            // Each icon covers 9 percent. With eight or fewer, 85% already draws a full battery. Keep both the same length.
+            // The fallback list must be named "default": with any other name no icon is drawn, and no error is shown.
             "charging": [
                 "󰢟",
                 "󰢜", "󰂆", "󰂇", "󰂈", "󰢝",

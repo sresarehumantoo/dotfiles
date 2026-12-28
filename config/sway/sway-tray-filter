@@ -20,11 +20,9 @@ Runs from `exec_always` in config/sway/config, before waybar needs it.
 #  for a wifi password on a new network, and it does that whether or not    #
 #  an icon is on screen. So the process has to keep running.                #
 #                                                                          #
-#  waybar 0.12.0's tray has no way to drop one item: `man waybar-tray`      #
-#  lists only icon-size, spacing, show-passive-items, reverse-direction,    #
-#  expand and on-update. The `ignore-list` people remember belongs to       #
-#  wlr/taskbar, not to tray. show-passive-items does not help either --     #
-#  the item is Active, not Passive.                                         #
+#  waybar 0.12.0, which trixie ships, has no way to drop one item from its  #
+#  tray. show-passive-items does not help, because the item is Active.      #
+#  waybar 0.16.0 has an `ignore-list`. This script works with both.         #
 #                                                                          #
 #  The cost of that was not cosmetic. With no tray, an app that hides       #
 #  itself on close is STRANDED: Discord's close button leaves zero windows  #
