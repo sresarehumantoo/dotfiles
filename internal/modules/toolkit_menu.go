@@ -115,7 +115,7 @@ func RunToolkitMenu(ctx context.Context) ([]string, error) {
 		doneLabel := fmt.Sprintf("Done: %d installed, %d to install, %d to remove", totalInstalled, toInstall, toRemove)
 		catOptions = append(catOptions, huh.NewOption(doneLabel, "_done"))
 
-		catForm := huh.NewForm(
+		catForm := withMenuKeys(huh.NewForm(
 			huh.NewGroup(
 				huh.NewSelect[string]().
 					Title("Toolkit: Select a category").
@@ -123,7 +123,7 @@ func RunToolkitMenu(ctx context.Context) ([]string, error) {
 					Options(catOptions...).
 					Value(&catChoice),
 			),
-		).WithKeyMap(escKeyMap())
+		))
 
 		if err := catForm.Run(); err != nil {
 			if errors.Is(err, huh.ErrUserAborted) {
@@ -166,7 +166,7 @@ func RunToolkitMenu(ctx context.Context) ([]string, error) {
 			}
 		}
 
-		toolForm := huh.NewForm(
+		toolForm := withMenuKeys(huh.NewForm(
 			huh.NewGroup(
 				huh.NewMultiSelect[string]().
 					Title(fmt.Sprintf("Toolkit: %s", cat.name)).
@@ -174,7 +174,7 @@ func RunToolkitMenu(ctx context.Context) ([]string, error) {
 					Options(toolOptions...).
 					Value(&catSelected),
 			),
-		).WithKeyMap(escKeyMap())
+		))
 
 		if err := toolForm.Run(); err != nil {
 			if errors.Is(err, huh.ErrUserAborted) {

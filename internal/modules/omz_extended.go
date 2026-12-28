@@ -143,7 +143,7 @@ func RunExtendedPluginMenu() ([]string, error) {
 		doneLabel := fmt.Sprintf("Done (%d plugins enabled)", total)
 		catOptions = append(catOptions, huh.NewOption(doneLabel, "_done"))
 
-		catForm := huh.NewForm(
+		catForm := withMenuKeys(huh.NewForm(
 			huh.NewGroup(
 				huh.NewSelect[string]().
 					Title("Extended OMZ Plugins: Select a category").
@@ -151,7 +151,7 @@ func RunExtendedPluginMenu() ([]string, error) {
 					Options(catOptions...).
 					Value(&catChoice),
 			),
-		).WithKeyMap(escKeyMap())
+		))
 
 		if err := catForm.Run(); err != nil {
 			if errors.Is(err, huh.ErrUserAborted) {
@@ -192,7 +192,7 @@ func RunExtendedPluginMenu() ([]string, error) {
 			}
 		}
 
-		pluginForm := huh.NewForm(
+		pluginForm := withMenuKeys(huh.NewForm(
 			huh.NewGroup(
 				huh.NewMultiSelect[string]().
 					Title(fmt.Sprintf("OMZ Plugins: %s", cat.name)).
@@ -200,7 +200,7 @@ func RunExtendedPluginMenu() ([]string, error) {
 					Options(pluginOptions...).
 					Value(&catSelected),
 			),
-		).WithKeyMap(escKeyMap())
+		))
 
 		if err := pluginForm.Run(); err != nil {
 			if errors.Is(err, huh.ErrUserAborted) {

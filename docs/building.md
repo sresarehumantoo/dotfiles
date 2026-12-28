@@ -100,11 +100,11 @@ Dependencies are managed via Go modules (`go.mod` / `go.sum`) and fetched automa
 | `github.com/spf13/cobra` | CLI framework (commands, flags, completions) |
 | `github.com/fatih/color` | Colored terminal output |
 | `github.com/charmbracelet/huh` | Interactive terminal forms (extended plugin menu) |
-| `github.com/charmbracelet/bubbles` | Terminal UI components used by the menus |
+| `github.com/charmbracelet/bubbletea` | Program options and key filtering for the menus |
 | `golang.org/x/term` | Terminal detection (TTY guard for menus) |
 | `gopkg.in/yaml.v3` | YAML config parsing (`config.yaml`) |
 
-`go.mod` is the authority on versions; the seven above are the direct requirements.
+`go.mod` is the authority on versions and has the full list.
 
 To update dependencies:
 
