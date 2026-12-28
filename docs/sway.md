@@ -622,27 +622,17 @@ identity, a method and sometimes a certificate: a form, not a password box.
 
 ### The signal indicator is drawn, not set in a font
 
-⚠ **It started as the bar's font ramp and that was wrong**, which was settled by
-rendering both rather than by argument. The four `md-wifi_strength_*` glyphs are
-one cone with a lens cut out of the top, and the only thing that changes between
-levels is how high the fill reaches inside it. Measured off the real panel, at
-the size it actually draws:
+The four `md-wifi_strength_*` glyphs are one cone whose fill rises, which is hard
+to compare down a list. Measured off the real panel, at the size it draws:
 
 | | level 1 | level 2 | level 3 | adjacent step |
 |---|---|---|---|---|
 | font glyphs | 64 px ink | 75 px | 92 px | **11 / 17 px** |
 | drawn arcs | 16 px ink | 36 px | 66 px | **44 / 82 px** |
 
-Four times the separation, and (the part the numbers understate) the arcs
-change a **countable** feature. Windows 11, macOS and GNOME all draw the *unlit*
-part of the ramp as a dim ghost, so the reader sees four slots and counts how
-many are filled, instead of judging how full one cone is. That is why a pixel
-diff is a poor proxy here: `md-signal_cellular` scores *worst* of the three font
-families on adjacent-step pixels (3 px) while being the easiest of them to read,
-because it is bars.
-
-Growing the glyph was measured and does not help: the step stays ~20-23% of the
-ink at **every** size, because it is a property of the shapes.
+The arcs also change a **countable** feature: the unlit part of the ramp is drawn
+as a dim ghost, so the reader counts filled slots. A larger glyph does not help:
+the step stays at 20 to 23% of the ink at every size.
 
 ⚠ **The bar still uses the font ramp, deliberately.** waybar cannot draw, and the
 two surfaces answer different questions: the bar shows *one* network, where
@@ -706,85 +696,40 @@ get-volume` is 26 ms, and either would be a visible hitch on a panel that is
 also being scrubbed. Both are async, and the sink list is read on open rather
 than on a timer; a dock arriving mid-panel is rare enough to cost a reopen.
 
-### ⚠ The slider interlock, which is what made waybar's sliders unusable
+### ⚠ The slider interlock
 
-waybar's `ASlider::update()` calls `set_value()` on the very widget you are
-holding, with no drag interlock: `backlight/slider` re-asserts on its poll
-interval so the handle is yanked back about once a second, and
-`pulseaudio/slider` is driven by PulseAudio events, so every write your own drag
-causes fires an event that re-sets the handle. `src/ASlider.cpp` is unchanged
-since 2024-02-15 and there is no config lever (upstream #3249, #4089). That is
-why this desktop has never used the in-bar sliders, and `SliderRow._scrubbing`
-is the interlock they lack: an outside update is dropped while the pointer is
-down.
-
-⚠ **A wheel or touchpad scrub emits no button events**, so a press/release-only
-interlock would never engage for it; the scroll handler brackets that case too.
+waybar's own sliders set the value on the very widget you are holding:
+`backlight/slider` on its poll interval, `pulseaudio/slider` on every PulseAudio
+event, including those your own drag causes. There is no option against it
+(upstream #3249, #4089), so the bar has no sliders. `SliderRow._scrubbing` is the
+interlock they lack: an outside update is dropped while the pointer is down.
 
 > [!CAUTION]
-> **A scroll has no release event, so the scroll handler cannot be `_grab`
-> itself, and for a while it was.** `_grab` only ever *sets* `_scrubbing`;
-> `_release` is what clears it, and no button-release ever follows a wheel tick.
-> So a single scroll over the scale latched the interlock True for the life of
-> the panel: GTK went on driving the handle, so the slider moved and looked
-> perfectly healthy, while `update()` returned early on every poll and **the
-> percentage beside it froze at whatever it last read**. It stayed frozen until
-> some unrelated press/release pair happened to clear the flag.
->
-> That is the entire visible symptom of "the percentages aren't adjusting", and
-> it is invisible in a code read, because the broken line
-> (`connect("scroll-event", self._grab)`) is indistinguishable from the working
-> one next to it. `_scroll` now engages the interlock and arms a
-> `SCRUB_SETTLE_MS` (400 ms) timer to end it; `_grab` and `_release` both cancel
-> a pending timer, so a scroll immediately followed by a drag cannot have its
-> timer fire mid-drag and re-open the interlock the press just closed.
->
-> ⚠ **Do not diagnose this from the bar or from `wpctl` alone.** A dead sink
-> produces the same complaint from the other end (see the note below), and the
-> two are easy to confuse because both leave a slider that moves and a number
-> that does not.
+> **A wheel or touchpad scroll has no release event.** `_grab` only sets
+> `_scrubbing` and `_release` clears it, so a scroll handler that is `_grab` itself
+> latches the interlock for the life of the panel: the slider still moves, and the
+> percentage beside it freezes. `_scroll` therefore arms a `SCRUB_SETTLE_MS`
+> (400 ms) timer that ends it, and `_grab` and `_release` cancel a pending timer,
+> so it cannot fire in the middle of a drag.
+
+> [!CAUTION]
+> **The interlock drops `update()`, so `_on_value` has to write the number.** With
+> the label written only by the poll it stands still for the whole drag and then
+> jumps. Both use `_fmt`, so the live text and the polled text cannot differ.
+
+> [!CAUTION]
+> **A muted sink still shows its level.** With the word *Muted* in place of the
+> percentage, dragging the handle on a muted machine moved the sink (measured 0.41
+> to 0.65) and changed nothing on screen. The glyph shows the mute, and
+> `label.levelvalue.muted` dims the number.
 
 > [!NOTE]
-> **"The percentage is not adjusting" has a second, unrelated cause that is not
-> a bug in this panel: no real audio sink.** When WirePlumber has the card on
-> profile `off`, PipeWire substitutes `auto_null`, a sink named *Dummy Output*
-> that **accepts `wpctl set-volume` and silently ignores it**, so the write
-> succeeds, the readback never moves, and the panel faithfully reports a number
-> that cannot change. Seen on this box 2026-09-10: the only sink was *Dummy
-> Output*, and `pw-dump` offered just two profiles, `off` and `pro-audio`, with
-> no analog stereo among them, while `/proc/asound/card0/` listed eight PCM
-> devices and `firmware-sof-signed` was installed, i.e. ALSA was fine the whole
-> time and only WirePlumber's enumeration was wrong.
-> `systemctl --user restart wireplumber` re-probed the card and brought back
-> four real sinks plus the proper HiFi profiles.
->
-> The quick discriminator, before touching any code: run
-> `wpctl status`. If the only sink is *Dummy Output*, the panel is not the
-> problem. Cross-check by moving **brightness** instead: it writes sysfs and is
-> independent of audio, so if the DISPLAY percentage tracks and SOUND does not,
-> the fault is below the panel.
-
-> [!CAUTION]
-> **The interlock suppresses `update()`, so the NUMBER has to be painted from
-> `_on_value`, not left to the poll.** With the label written only in `update()`
-> it was frozen for the entire length of a drag (the interlock blocks it, by
-> design, and the 1s poll is the only other thing that writes it), so the handle
-> moved under the cursor while the percentage sat still and then jumped once you
-> let go. A slider whose number does not move while you drag it reads as a stuck
-> slider, and was reported as one. `_on_value` writes the label directly: that
-> value is the user's own input, not the outside write the interlock exists to
-> keep out. Both rows share `_fmt` so the live text and the polled text cannot
-> drift apart.
-
-> [!CAUTION]
-> **A muted sink still shows its level.** The sound row used to render the word
-> *Muted* in place of the percentage, which meant that on a muted machine the
-> number could never change at all: drag the handle, watch the sink genuinely
-> move (measured 0.41 → 0.65), and read the same word throughout. That is
-> indistinguishable from a broken slider, and it is the second thing behind "the
-> percentages aren't adjusting": the mute state was never the part in doubt.
-> Mute is carried by the glyph, as it is on Windows, macOS and GNOME, and
-> `label.levelvalue.muted` dims the number so the level still reads as inactive.
+> **A percentage that never moves can also mean there is no real sink.** With the
+> card on profile `off`, PipeWire substitutes `auto_null`, named *Dummy Output*,
+> which accepts `wpctl set-volume` and ignores it. Check `wpctl status`. If
+> *Dummy Output* is the only sink while `/proc/asound/card0/` lists PCM devices,
+> `systemctl --user restart wireplumber` probes the card again. Brightness does
+> not depend on audio, so if that number moves, the panel is fine.
 
 Writes stay off the main loop for a measured reason: `wpctl set-volume` forks in
 ~27 ms, and a `GtkScale` emits `value-changed` on every pixel of a drag, so
@@ -798,89 +743,49 @@ hangs cannot block the rest. Brightness
 writes sysfs directly (~0.1 ms against `brightnessctl`'s ~16 ms fork);
 `brightnessctl` stays the fallback where logind's udev grant is absent.
 
-⚠ **The brightness floor is written in three places**: `FLOOR` in
-`config/sway/sway-brightness`, `BRIGHTNESS_MIN` here, and
-`widget-config.backlight.min` in `config/swaync/config.json`. Change them
-together. A floor rather than 0 because a fully dark panel is indistinguishable
-from the laptop being off, with no on-screen way back.
+The slider stops at the brightness floor; see *Brightness has a floor*.
 
 ### Both panels fade, on swaync's numbers
 
-180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box. The
-calendar and this panel share the code (`LayerPanel` in
-`panels/layer_shell.py`). None of those are new decisions;
-`config/sway/swaync-cc-fade.patch` already settled them for swaync, and two
-panels on one desktop appearing at different speeds reads as one of them being
-broken. That patch's reasoning carries over unchanged: this fires every time the
-panel opens, and 400 ms of fade on something you opened *in order to click* reads
-as lag rather than polish.
+180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box, the same
+numbers as `config/sway/swaync-cc-fade.patch`. The calendar and this panel share
+the code (`LayerPanel` in `panels/layer_shell.py`).
 
 ⚠ **A revealer, not `set_opacity`.** Window opacity is an X11 facility and does
-nothing to a Wayland surface. The revealer also honors `gtk-enable-animations`
-for free, which is the accessibility setting the swaync patch went out of its way
-to respect.
+nothing to a Wayland surface. The revealer also honors `gtk-enable-animations`.
 
 ⚠ **The window stays mapped for the length of the fade-out, so `get_visible()`
 cannot answer "is the panel open?"**: a toggle pressed mid-fade would compute
 "it is open, so close it" and the click would appear to do nothing. `is_open()`
-tests `_closing` as well, and a toggle during a fade-out re-opens. This is the
-same guard the swaync patch carries, for the same reason; it is a borrowed
-lesson, not a new one.
+tests `_closing` as well, and a toggle during a fade-out re-opens.
 
 > [!CAUTION]
-> **Inserting the revealer silently broke click-outside-to-dismiss, and it
-> presented as a slider bug.** `Gtk.Revealer.get_has_window()` is **True** (it
-> owns a `GdkWindow`, unlike the `Gtk.Box` it wraps), so once the panel box sat
-> inside it, `self.panel.get_allocation()` began reporting coordinates relative
-> to the *revealer's* window rather than the toplevel's, while the events
-> reaching `_on_button_press` stayed in the toplevel's. Measured on the live
-> panel: a press arrived at `(1859, 197)` against `panel=(0, 0 380x371)`. The
-> **size was right and the origin was not**, which is exactly why this did not
-> look like a hit-test bug: the panel was plainly at the top right of the
-> screen while its allocation claimed the top left, so every click on it tested
-> as *outside* and dismissed it.
+> **Both sides of the click-outside test must be in one coordinate space.** A
+> `Gtk.Revealer` owns a `GdkWindow`, unlike a `Gtk.Box`, so the panel box inside it
+> reports its allocation relative to the revealer, while the events in
+> `_on_button_press` are relative to the toplevel. Measured: a press at
+> `(1859, 197)` against `panel=(0, 0 380x371)`, so every click on the panel counted
+> as outside and closed it. Buttons and rows consume their own press and went on
+> working, so it looked like a slider bug.
 >
-> It read as "the sliders don't work and clicking them closes the menu" because
-> the widgets that consume their own button press (buttons, rows, the switch)
-> never reach that handler and went on working normally. Only the parts that
-> fall through to the toplevel (the scale's surroundings, the value labels, the
-> panel padding) showed it, and those are concentrated in the sound and
-> brightness rows.
->
-> The fix is `self.panel.translate_coordinates(self, 0, 0)`, which yields the
-> panel's origin in the toplevel's space no matter what sits between them. After
-> it, the same handler logs `panel=(1530, 0 380x510)`, the panel's real
-> position. ⚠ **PyGObject returns a 2-tuple from that call, or `None`**, not the
-> `(ok, x, y)` triple the C out-params suggest; unpacking three raises inside the
-> handler, and a handler that raises returns `None`, i.e. "propagate", so the
-> panel then dismisses on *nothing at all* and looks fixed while being broken in
-> the opposite direction.
->
-> The rule is not "use the allocation" or "use translate_coordinates"; it is
-> **both sides of the comparison must be in one coordinate space**, and inserting
-> any windowed widget (a `Gtk.Revealer`, a `Gtk.ScrolledWindow`, a
-> `Gtk.EventBox`) above the panel changes which space its allocation is in.
+> `self.panel.translate_coordinates(self, 0, 0)` gives the origin in the
+> toplevel's space. ⚠ PyGObject returns a 2-tuple or `None` from it, not
+> `(ok, x, y)`. Unpacking three raises inside the handler, and the panel then
+> closes on nothing at all. A `Gtk.ScrolledWindow` or a `Gtk.EventBox` above the
+> panel has the same effect as the revealer.
 
 ⚠ **The revealer also clips to its own window, which cut off the CSS drop
 shadow.** `SHADOW_MARGIN` keeps enough room inside it: at 48 the edge of the 36px
 blur still showed as a line. At 72 the calendar differs from one without a
 revealer by at most 4 of 255 levels, at the shadow's lower edge.
 
-### The control center's wifi button opens this, not the editor
-
-`config/swaync/config.json`'s buttons-grid had a wifi glyph wired to
-`nm-connection-editor`, so the one button in the control center wearing a wifi
-icon could not join a network. It opens the picker now. The editor is still
-reachable from the picker's own *Settings* footer and from a right-click on the
-bar's network glyph.
-
 ### Bluetooth, with the service off by default
 
 `bluetooth.service` is **disabled on this box, on purpose**: the radio stays off
 for battery unless something is using it. So `bluetoothd` is usually not
-running, `org.bluez` is not on the bus, and `blueman-manager` (which cannot start
-the daemon) had nothing to show. The swaync Bluetooth button used to open it;
-both that button and the wifi one now open this panel.
+running, `org.bluez` is not on the bus, and `blueman-manager`, which cannot start
+the daemon, has nothing to show. The wifi and Bluetooth buttons in swaync both
+open this panel for that reason.
 
 The Bluetooth switch controls the **service**, not just the adapter:
 
@@ -892,8 +797,6 @@ The Bluetooth switch controls the **service**, not just the adapter:
 - **Off** sets the adapter's `Powered` to false first, which needs no password
   and is the part that actually saves battery, then calls `StopUnit` (prompts).
   Cancel that prompt and the radio is still off.
-
-A polkit rule granting start/stop silently was considered and turned down.
 
 ⚠ **The panel hides for the password prompt and reopens after it.** Its surface
 covers the whole usable area on the OVERLAY layer (that is what makes a click
@@ -923,9 +826,8 @@ opens `blueman-manager`.
 Clicking leaves the pointer on the network glyph, so waybar's tooltip
 appears, and a GTK tooltip is its own surface, not confined to the bar's height,
 so it lands over the panel's top-right and covers the Wi-Fi switch until the
-pointer moves. This is the same artifact recorded for `custom/notification` in
-*Where it sits, and what CSS can and cannot do to it*, where the fix was
-`"tooltip": false` on the module that opens the panel.
+pointer moves. `custom/notification` has `"tooltip": false` for the same reason;
+see *The corners of the panel*.
 
 It is **deliberately not applied here.** The tooltip is the only hover readout of
 the ESSID, IP, dBm and frequency, and "the bar shows almost no numbers, they are
