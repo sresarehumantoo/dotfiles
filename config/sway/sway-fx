@@ -174,7 +174,7 @@ fx layer_effects '"waybar"' '"blur enable; blur_ignore_transparent enable; corne
 # -5.94 across three regions) despite being completely different sizes. Off, it
 # is +0.00. The panels now cast their shadows from CSS, where the shape is the
 # actual panel: `.control-center` in config/swaync/style.css and `box.calendar`
-# in config/sway/sway-calendar.
+# in config/sway/panels/calendar_ui.py.
 #
 # ⚠ Those CSS shadows include a 0-offset halo that is load-bearing, not
 # decoration — it dims the few pixels outside the rounded corners where a
@@ -212,7 +212,7 @@ fx layer_effects '"swayosd"' '"blur enable; blur_ignore_transparent enable; corn
 # ⚠ SAME AS swaync ABOVE — read that comment. This surface spans the whole usable
 # area, so `corner_radius` rounds the screen (invisible) and `shadows` drew a
 # full-width band under the bar rather than around the calendar. Both now come
-# from `box.calendar` in config/sway/sway-calendar.
+# from `box.calendar` in config/sway/panels/calendar_ui.py.
 #
 # ⚠ BLUR IS OFF, AND IT HAD TO GO THE MOMENT THE PANEL GREW A CSS SHADOW. The
 # compositor blurs every not-fully-transparent pixel, so a soft `0 12px 36px`
