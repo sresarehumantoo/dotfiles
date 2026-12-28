@@ -272,7 +272,7 @@ background.
 swayidle exits with status 0 when it loses D-Bus as well as at logout, so
 `sway-autostart` starts it again for as long as the kernel lists the compositor's
 IPC socket in `/proc/net/unix`. A frozen compositor is still listed, a crashed one
-is not. A lock on `$SWAYSOCK.idle` keeps it to one per session. It is not a systemd
+is not. A lock on `$SWAYSOCK.<id>.idle` keeps it to one per session. It is not a systemd
 unit because all sessions of a user share one manager and one environment there,
 and a second sway, nested or on another VT, needs a swayidle of its own. waybar
 does have that limit: a second session takes over the imported environment, and

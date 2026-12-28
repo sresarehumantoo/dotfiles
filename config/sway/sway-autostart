@@ -7,10 +7,11 @@
 # Keep in step with `set $lock` in config/sway/config.
 lock='swaylock -f -c 1e1e2e'
 
-# The kernel lists a listening socket for as long as a process holds it, so this
-# is true for a frozen compositor and false for a crashed one.
-session_alive() {
-    grep -qF " $1" /proc/net/unix
+# The kernel lists a listening socket for as long as a process holds it, so a frozen
+# compositor has an id and a crashed one has none. A login without a reboot reuses
+# the last session's SWAYSOCK, and only the id tells the two apart.
+session_id() {
+    awk -v sock="$1" '$4 == "00010000" && $8 == sock { print $7 }' /proc/net/unix
 }
 
 swaysock_of() {
@@ -21,16 +22,18 @@ swaysock_of() {
 # systemd unit: sessions share the user manager and its environment, so a unit
 # could serve only one of them.
 keep_idle() {
-    exec 9>"$SWAYSOCK.idle"
+    session=$(session_id "$SWAYSOCK")
+    exec 9>"$SWAYSOCK.$session.idle"
     flock -n 9
     [ $? -ne 1 ] || return # any other failure, such as no flock, must still lock
 
     # One this script does not look after, such as one from an older config.
     for pid in $(pgrep -x swayidle); do
-        [ "$(swaysock_of "$pid")" = "$SWAYSOCK" ] && return
+        [ "$(swaysock_of "$pid")" = "$SWAYSOCK" ] && newer_than "$pid" "$SWAYSOCK" && return
     done
 
-    while session_alive "$SWAYSOCK"; do
+    # Starts before any check of the id: a lookup that fails must still lock.
+    while :; do
         # after-resume relights the outputs on every wake, so a suspend taken
         # while the 900s timeout had them off cannot come back to a black screen.
         # It fires twice because a DisplayLink output is still re-enumerating
@@ -46,28 +49,29 @@ keep_idle() {
             after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &' \
             9>&-
         sleep 2 9>&-
+        [ -n "$session" ] && [ "$(session_id "$SWAYSOCK")" = "$session" ] || break
         # swayidle exits when it loses D-Bus, and one started before logind is
         # back never reacts to `loginctl lock-session`. It still locks on idle
         # and before sleep, so do not wait forever.
-        session_alive "$SWAYSOCK" && timeout 30 sh -c '
+        timeout 30 sh -c '
             until busctl --system get-property org.freedesktop.login1 \
                 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited
             do sleep 1; done' >/dev/null 2>&1 9>&-
     done
-    rm -f "$SWAYSOCK.idle"
+    rm -f "$SWAYSOCK.$session.idle"
 }
 
-# A login without a reboot reuses the last session's SWAYSOCK, so a portal older
-# than the socket is left over even though the name matches.
+# Whether process $1 started after the socket $2 was made.
 newer_than() {
-    [ "$(ps -o etimes= -p "$1")" -le $(($(date +%s) - $(stat -c %Y "$2"))) ] 2>/dev/null
+    made=$(stat -c %Y "$2") || return
+    [ "$(ps -o etimes= -p "$1")" -le $(($(date +%s) - made)) ] 2>/dev/null
 }
 
 portals_in_use() {
     for pid in $(pgrep -x xdg-desktop-por); do
         sock=$(swaysock_of "$pid")
         case $sock in
-        "$XDG_RUNTIME_DIR"/*) session_alive "$sock" && newer_than "$pid" "$sock" && return ;;
+        "$XDG_RUNTIME_DIR"/*) [ -n "$(session_id "$sock")" ] && newer_than "$pid" "$sock" && return ;;
         esac
     done
     return 1
