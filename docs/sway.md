@@ -1775,7 +1775,7 @@ for monocle on this box: measured at workspace level with a nested tree it showe
 
 ## The workspace row is nine custom modules, not `sway/workspaces`
 
-`config/sway/sway-workspaces` + `custom/ws1..ws9`. Added when the row needed a
+`config/sway/sway-workspaces` + `custom/ws1..ws9`, for the
 **traveling highlight**: jumping 9 → 1 sweeps back through 8,7,6…2 before
 landing, without visiting those workspaces.
 
@@ -1786,16 +1786,14 @@ not a missing option. GTK3 cannot fake it either: sliding one highlight across
 sibling widgets needs `transform`, which GTK3 does not have, and a stray
 `transform:` invalidates the **entire** stylesheet.
 
-**Why nine widgets and not one Pango row.** A single `custom/` module rendering
-markup was the smaller build, and it costs both things the row had just been
-tuned for: Pango backgrounds are **rectangles** and cannot be rounded, and one
-module has one `on-click`, so per-workspace clicking goes away.
+**Why nine widgets and not one Pango row.** Pango backgrounds are **rectangles**
+and cannot be rounded, and one module has one `on-click`, so per-workspace clicking
+goes away.
 
 > [!IMPORTANT]
 > **Why a server plus `tail`, and not nine subscribers.** waybar instantiates
 > every module **once per bar**, so on the dock that is 9 × 3 = **27 processes**.
-> Nine independent Python subscribers was the obvious build and would cost
-> ~10 MB each, **~300 MB of RSS for a status bar**. One server holds the single
+> As Python subscribers of ~10 MB each they would take ~300 MB. One server holds the single
 > sway subscription and appends each slot's state to its own file; the clients
 > are a bare `tail -F`, ~1 MB each.
 >
@@ -1805,7 +1803,7 @@ module has one `on-click`, so per-workspace clicking goes away.
 > first; `-n1` replays the last line, which is what gives a freshly-started bar
 > its state instead of nine blanks.
 
-Two bugs found by measuring, both of which look correct in the source:
+Two traps, neither of which shows in the source:
 
 > [!WARNING]
 > **Take the jump from the EVENT, not from polled state.** Refreshing from sway
@@ -1879,7 +1877,7 @@ The alignment is the point, not the individual numbers.
 | bar height | `config/waybar/config` | 40 |
 | bar margin top / bottom | `config/waybar/config` | 6 / 6 |
 | bar margin left / right | `config/waybar/config` | 10 |
-| pill height | `config/waybar/style.css` `min-height` | 32 (+2 border = 34) |
+| pill height | `config/waybar/style.css` `min-height` | 26, a floor for the grouped pills |
 | inner gap | `config/sway/config` | 8 |
 | outer gap | `config/sway/config` | 2 → visible 10 |
 | **top** outer gap | `config/sway/config` | **−8** → visible 0 |
@@ -1888,28 +1886,19 @@ Measured result: every visible gap is **10 px** (window to each screen edge,
 and window to the bar's pill), and a window starts at y=52 whether there is one
 of them or nine.
 
-### The three things that were wrong, none of which the raw numbers showed
+### What each value is for
 
-**The pills were different heights.** Measured 34 / 34 / **28** for left /
-center / right, with the right one also sitting 3 px lower. `.modules-left` and
-`.modules-center` are direct children of the bar so GTK stretches them to the
-full zone; `#status` and `#indicators` are **groups** nested inside
-`.modules-right`, and a group hugs its children instead. Fixed with `min-height`
-on the pill rule, *and* by moving the `margin: 3px 0` inset up to
-`.modules-right`, because it was being applied a second time inside an
-already-positioned container. Fixing only the first took it to 40/40/34.
-
-**Windows did not line up with the bar.** Windows sat at x=12 while the pills
-start at x=10. `gaps outer 2` puts the screen-edge gaps at 10, matching
-`margin-left`.
-
-**The top gap jumped when a second window spawned.** With one window
-`smart_gaps` holds it flush to the exclusive zone, 10 px below the pill; with
-two, the outer gap stacked on top of the bar's own `margin-bottom` and the
-pill's CSS margin (both of which live *inside* the zone), giving 22 px. So it
-visibly moved on spawn. `gaps top -8` cancels the inner gap at that edge only;
-outer gaps are *in addition to* inner, and sway accepts negative values for
-exactly this.
+- **`min-height` on the pill rule.** `.modules-left` and `.modules-center` are
+  direct children of the bar, so GTK stretches them to the full zone. `#status` and
+  `#indicators` are groups inside `.modules-right` and hug their children, so
+  without a floor they come out 6 px shorter. The `margin: 3px 0` inset sits on
+  `.modules-right` for the same reason: on the groups it would apply twice.
+- **`gaps outer 2`** makes the screen-edge gaps 10, so windows line up with the
+  pills, whose `margin-left` is 10.
+- **`gaps top -8`** cancels the inner gap at that edge only. The air there comes
+  from the bar's own `margin-bottom` and the pill's CSS margin, both inside the
+  exclusive zone. Outer gaps are *in addition to* inner, and sway accepts negative
+  values for exactly this.
 
 > [!NOTE]
 > **`margin-bottom` is the only lever that moves where windows start.** The
@@ -1919,47 +1908,20 @@ exactly this.
 
 ### `smart_gaps off`: a lone window is framed like a tiled one
 
-**Reverted to `off` on 2026-08-09, together with `smart_corner_radius disable`.**
-A lone window now gets the same 10px gaps and the same 12px rounded corners as a
-tiled one, so splitting a workspace no longer restyles the window you were
-already looking at. Measured live: one window → `x=10 y=172 w=1900 h=1138`, i.e.
-10px on all four sides, top unchanged at y=52.
+A lone window gets the same 10px gaps and the same 12px rounded corners as a tiled
+one, so splitting a workspace does not restyle the window you were already looking
+at. Measured: one window at `x=10 y=172 w=1900 h=1138`.
 
-This setting has now been written up both ways; treat any earlier revision as
-history, not authority.
-
-**The old "alone = full bleed" trio is dissolved, and only two of it moved.**
-`smart_corner_radius` existed for exactly one reason: a window flush to the
-screen edge cannot have rounded corners without cutting visible notches out of
-the display corners. Nothing is ever flush now, so the reason is gone, and
-re-enabling it alone would just square a window that has room to be round. The
-two must stay in step.
-
-`hide_edge_borders --i3 smart` **stays on and is no longer part of this set.**
-It drops the *border* on a lone window, which is an independent aesthetic call
-(see its own comment in `config/sway/config`); gaps do not re-justify a bright
-`#89b4fa` frame. Verified it still hides the border once gaps exist: the columns
-just outside the lone window read wallpaper, not border.
-
-Verified after the change: no notch at the display corners (nothing is flush),
-and the swaync panel's new 16px corners still measure **0 bright leaks** on all
-four (peaks 76/76/56/94) under this geometry; the lone window's right edge now
-sits at x=1910, the same place the two-window case put it when that rounding was
-measured.
+`smart_corner_radius disable` goes with it. That option squares a window flush to
+the screen edge, where round corners would cut notches out of the display corners.
+With the gaps always on nothing is flush, so change the two together.
+`hide_edge_borders --i3 smart` is not part of the set; see *The window border*.
 
 > [!CAUTION]
-> **The `swaymsg reload` that applied this killed the compositor.** Sway died
-> silently at 23:47:42 (every client lost its Wayland connection at once; no
-> segfault, no assert, no coredump) and GDM started a fresh session ~10s later.
-> The `sway-fx: rejected: layer_effects …` lines in the journal are the
-> *consequence* (`swaymsg` could no longer connect), not the cause.
->
-> The settings themselves are not implicated: the replacement session read this
-> exact config at startup and came up clean and stable. What is suspect is the
-> **reload path** under SwayFX 0.6 on DisplayLink, where a reload also restarts
-> the `exec_always` children (swaybg had just re-run when it died). Unproven:
-> reproducing it costs another session. If you reload often, save your work
-> first.
+> **A `swaymsg reload` once killed the compositor**, under SwayFX 0.6 with
+> DisplayLink: every client lost its connection at once, with no assert and no
+> coredump. Not reproduced since, and the settings are not the cause, because the
+> next session started with them. If you reload often, save your work first.
 
 ## Hover: what each surface does, and what GTK3 makes impossible
 
