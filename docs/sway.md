@@ -1920,8 +1920,8 @@ With the gaps always on nothing is flush, so change the two together.
 > [!CAUTION]
 > **A `swaymsg reload` once killed the compositor**, under SwayFX 0.6 with
 > DisplayLink: every client lost its connection at once, with no assert and no
-> coredump. Not reproduced since, and the settings are not the cause, because the
-> next session started with them. If you reload often, save your work first.
+> coredump. The cause is unproven. The settings are not it, because the next session
+> started with them. If you reload often, save your work first.
 
 ## Hover: what each surface does, and what GTK3 makes impossible
 
@@ -1940,32 +1940,16 @@ workspace and status pills do not move a pixel in any hover state, clock pill
 
 ### ⚠ The expand is DWELL-GATED, and the `transition-delay` is the whole mechanism
 
-The chips used to inflate the moment the pointer touched them: a workspace chip
-went 15 → 29px painted, a status chip 23 → 31, each paying for the growth out of
-its own margin so the row did not reflow. Every measurement behind that scheme
-was right and it still looked wrong in use, for a reason no single-chip
-measurement can show: **sweeping the pointer along the row is the ordinary way
-to use it**, and a row of boxes each part-way through its own inflate/deflate
-reads as the bar glitching rather than as a highlight traveling. Landing on one
-chip looked good; passing over nine did not.
-
-CSS cannot tell arriving at a chip from passing over it, which is why the
-obvious fixes (shorter durations, monotonic easings, removing the bounce) only
-ever changed how violent the thrash looked. **A `transition-delay` can tell them
-apart**, because a transition that has not started has nothing to animate back:
-leave inside the delay window and the property never moves at all. So the delay
-goes on `padding`/`margin`/`min-width` and *not* on the ring:
+Sweeping the pointer along the row is the ordinary way to use it, and a row of
+chips each part-way through its own growth reads as the bar glitching. CSS cannot
+tell arriving at a chip from passing over it, but **a `transition-delay` can**: a
+transition that has not started has nothing to animate back. So the delay goes on
+`padding` and `margin` and *not* on the ring:
 
 - **ring**: instant, both directions (120ms in / 150ms out). It is the
   acknowledgement, and delaying it would make the bar feel unresponsive.
-- **size**: 100ms, after a **100ms** delay. It is the reward for stopping, and
-  it is deliberately quicker than the wait in front of it: the dwell is what
-  makes the bloom deliberate, so the bloom itself does not also need to be slow.
-  The shrink on the way out stays at 150ms with no delay; see the asymmetry
-  note below.
-
-The two numbers were walked down from `160ms / 200ms`, each verified against
-both cases that matter: a pass-through must not bloom, a settle must:
+- **size**: 100ms, after a **100ms** delay. The shrink on the way out takes 150ms
+  with no delay.
 
 ```
 gate     brief pass   settled     panning, lit regions (pan speed)
@@ -1974,16 +1958,9 @@ gate     brief pass   settled     panning, lit regions (pan speed)
 100ms    29 × 24      31 × 28     all 29px  at 8ms, 59ms and 109ms/chip
 ```
 
-⚠ **The gate must outlast the pointer's dwell per chip in a normal sweep, and
-that is a property of the hand rather than of the CSS.** The only evidence a
-value is still safe is a measured pan in which every lit region is still the
-resting width, so re-run the sweep before shortening it again, at more than one
-speed. At 100ms there is real margin: a deliberate 109ms/chip pan still bloomed
-nothing, because the pointer has to hold ONE chip for the whole window, not
-merely cross the row slowly.
-
-Pan across the row and nothing changes size anywhere. Settle, and the chip under
-the pointer blooms.
+⚠ **The gate must outlast the pointer's dwell per chip in a normal sweep.** Before
+shortening it, pan across the row at more than one speed and check that every lit
+region still has the resting width.
 
 | workspace state | padding | margin | painted |
 |---|---|---|---|
@@ -1998,40 +1975,22 @@ same at allocation 33 (`min-width 13 + padding sum 18 + margin 1` at rest,
 
 > [!CAUTION]
 > **⚠ TWO PROPERTIES THAT COMPENSATE EACH OTHER MUST CHANGE BY THE SAME AMOUNT
-> PER SIDE, OR THE PILL SHAKES.** The status bloom was first written as
-> `min-width: 13 → 15` against `margin: 1 → 0`: algebraically exact
-> (`13 + 18 + 1 + 1 = 15 + 18 + 0 + 0 = 33`) and wrong in motion. **GTK rounds
-> each animated length to an integer independently**, and those two sweep at
-> different rates (+2 across one box against −1 on each of two margins), so for
-> most of the animation the rounded pair does not cancel and the allocation
-> transiently gains a pixel. Because `.modules-right` is packed at the END of the
-> bar, that pixel moves everything to its left: the cluster visibly shook as the
-> pointer passed through it.
+> PER SIDE, OR THE PILL SHAKES.** GTK rounds each animated length to an integer on
+> its own. With `min-width: 13 → 15` against `margin: 1 → 0` the sums are equal at
+> both ends, but +2 on one box and −1 on each of two margins do not cancel in
+> between. `.modules-right` is packed at the END of the bar, so each stray pixel
+> moves everything to its left: glyph centers measured 1 to 2px off in mid-bloom.
 >
-> Measured, glyph centers in the right cluster while one chip bloomed:
-> ```
-> rest / settled   1711.5  1756.5  1787.0  1821.5
-> mid-bloom        1710.5  1755.5  1786.0  1820.5     (−1)
-> mid-bloom        1709.5  1754.5  1785.0             (−2)
-> ```
-> Chips to the **right** of the hovered one never moved: the tell for a
-> right-aligned container, not a mis-set width.
+> So the pairing is **padding against margin, +1 / −1 per side**: each hover row
+> is its resting row + 1px on each side. Measured at ten sample times and two pan
+> speeds: **drift 0.0px on every chip**.
 >
-> The fix is the pairing the workspace row already used and which measures
-> stable: **padding against margin, +1 / −1 per side.** That does mean the
-> per-glyph splits are duplicated on `:hover`, accepted under one rule: **each
-> hover row is its resting row + 1px on each side**, nothing else, so the sum is
-> 20 and the offset is unchanged. Re-measured at ten sample times across the
-> animation and on two pan speeds: **drift 0.0px on every chip**.
->
-> ⚠ The resting `min-width: 13px` stays as it is, and `(min-width − 7)` must stay
-> **even**: 12 made GTK's integer label centering floor, dropping every glyph
-> half a pixel left.
+> ⚠ Keep `(min-width − 7)` **even**: at 12 GTK's integer label centering floors
+> and drops every glyph half a pixel left.
 
-⚠ **The resting box is no longer invisible.** It is the box the ring traces the
-moment you hover, so a chip whose resting padding differs from its neighbors'
-has a differently-sized oval; the "One box, one oval" discipline now applies to
-the *resting* values, not just the hover ones.
+⚠ **The resting padding is visible too**, because the ring traces that box the
+moment you hover. A chip whose resting padding sum differs from its neighbors' has
+a different oval; see *One box, one oval*.
 
 Measured live, pointer walked in (an absolute warp fires no motion event and
 therefore no `:hover`), grabbed at 50ms and at 2s:
@@ -2045,32 +2004,15 @@ ws1 focused + hovered                           NO CHANGED PIXELS AT ALL
 clock hovered        pill 168 -> 176, no ring, no shadow
 ```
 
-Both blooms are symmetric (+1px each side, +2px each end) and the whole-bar diff
-touches only those columns: hovering `ws5` changes `x 139..169` and nothing
-else in the bar, settled or not. Mid-sweep across all nine chips, the lit
-regions measure **29px**, i.e. the gate holds: no chip in a sweep ever grows.
-
-⚠ The unlit ring is 4px shorter than the old always-expanded one (`31 × 28` →
-`31 × 24`), since that height was the margin the old hover spent unconditionally.
-It is back at 28 once you settle.
+Both blooms are symmetric (+1px each side, +2px each end), and hovering one chip
+changes nothing else in the bar.
 
 > [!CAUTION]
-> **`#id:hover` and `#id.focused` are the same specificity, so hovering the
-> focused workspace was silently REMOVING its fill.** Both are (1 id, 1
-> class-or-pseudo); GTK3 breaks the tie by source order like CSS does, and the
-> generic `:hover` rule is later in the file, so its `background-color:
-> transparent` beat `.focused`'s pigment: the current workspace went to
-> ring-only while the pointer sat on it, i.e. hovering it made it look *less*
-> selected. The same tie took the red gradient and the crust text off
-> `.urgent:hover`, the one chip in the bar whose entire job is to be
-> impossible to miss.
->
-> This was always true; the size change masked it, since something visible
-> happened either way. Removing the size change would have left it as the whole
-> effect. `.focused:hover` and `.urgent:hover` now restate their own fill (1 id
-> + 2, which wins outright) and set no geometry; ⚠ **do not delete them for
-> "setting nothing but what the base state already sets".** Verified: hovering
-> the focused chip now changes zero pixels.
+> **`#id:hover` and `#id.focused` have the same specificity**, and the later rule
+> wins. So the generic `:hover` rule, with its `background-color: transparent`,
+> would take the fill off the focused workspace and the red off `.urgent`.
+> `.focused:hover` and `.urgent:hover` restate their own fill. ⚠ **Do not delete
+> them for "setting nothing but what the base state already sets".**
 
 > [!CAUTION]
 > **Margin must never go negative, and the reason is not layout: the overflow
@@ -2096,24 +2038,16 @@ It is back at 28 once you settle.
 > questions (it is how the padding/margin trade was found), but chip geometry
 > has to be confirmed on the bar.
 
-### ⚠ A duplicate `transition:` further down the file made the expand snap
+### ⚠ One `transition:` per state
 
-The right-hand chips carried a second `transition` declaration, left over from
-a hover underline that had since been deleted. Same specificity, later in the
-file, so it won, and it listed only `background-color` and `box-shadow`,
-silently dropping the `padding` and `margin` entries from the rule above. The
-visible symptom was that the clock's hover expand had no motion in it at all.
-
-Measured offscreen, painted clock width after PRELIGHT:
+A second `transition` further down the file wins over the first at equal
+specificity and drops every property it does not list. With one that named only
+`background-color` and `box-shadow`, the clock snapped instead of growing:
 
 ```
 with the duplicate:   53 -> 67px between t=0 and t=20ms     (one frame; a snap)
 without it:           53 -> 60 -> 64 -> 66 -> 67 over ~320ms
 ```
-
-One state, one rule. This file has now been bitten three times by a later
-duplicate quietly winning: this, the `#custom-notification` padding shorthand,
-and a redundant second workspace `:hover` stub.
 
 ### The "slide" is asymmetric timing, because a ring cannot move between widgets
 
@@ -2125,105 +2059,46 @@ move it with. What is available is timing, and it is enough:
 > as web CSS does. So the base rule governs hover-**out** and the `:hover` rule
 > governs hover-**in**.
 
-The ring is therefore quick to arrive (120ms) and slower to let go (150ms), so
-sweeping the pointer along a row leaves the chip behind still lit as the next
-one lights up, which reads as one outline traveling rather than as several
-fading in and out. Verified offscreen by sampling the rendered ring's alpha over
-time at in=100ms / out=400ms: entering reached full at ~150ms, leaving decayed
-`255 → 191 → 126 → 62 → 0` across ~400ms.
+The ring is therefore quick to arrive (120ms) and slower to let go (150ms), so the
+chip behind is still lit as the next one lights up, and the row reads as one
+outline traveling.
 
-Both halves of the *ring* are pure cross-fades (`box-shadow` and `color`, no
-length), so the sweep case has no easing curve left to get wrong. The bloom is
-the only length still animated on these chips, and it runs on a plain
+The bloom is the only length animated on these chips, and it runs on a plain
 `ease-out`: its target painted box **is** the allocation (31 on the workspaces,
-33 on the status chips), so an overshoot has nowhere to go and would be clipped
-on the right. The overshooting bezier survives only on the clock, which has no
-neighbors and no allocation to clip against.
+33 on the status chips), so an overshoot would be clipped on the right. The
+overshooting bezier is only on the clock, which has no neighbors.
 
 > [!CAUTION]
-> **The exit must be monotonic, and its duration is a budget rather than a
-> taste.** This shipped at 300ms using the same overshooting bezier as the
-> arrival, and both were wrong: a bounce on the way *out* makes a departing chip
-> spring past its resting size and settle back, and a long exit lets a fast
-> pointer stack the whole row. The exit duration bounds how many chips a sweep
-> can light, roughly `exit duration / time the pointer spends per chip`.
-> Measured, real rings (≥15px) per frame across an identical sweep:
+> **The exit must be monotonic and short.** A bounce on the way *out* makes a
+> departing chip spring past its resting size, and the duration bounds how many
+> chips a sweep can light. Real rings (≥15px) per frame across an identical sweep:
 > ```
 > 300ms bouncy exit  ->  up to 9 lit, several mid-bounce
 > 150ms ease-out     ->  peak 2
 > ```
-> Shortening further buys nothing: 110ms measured identical on both the sweep
-> and the boundary case below.
+> 110ms measured the same as 150ms.
 
-> [!CAUTION]
-> **An overshooting easing on a SIZE has a hard ceiling, and it is the
-> allocation.** This is why the dwell bloom uses a plain `ease-out`: it lands
-> *on* the allocation, so any overshoot at all is clipped on the right, the
-> same cliff the negative-margin caution describes, reached by a different
-> route. When hover inflated from 15px the peak painted box was `15 + 14 * peak`
-> and the budget was `peak ≤ 1.143`:
-> ```
-> cubic-bezier(0.34, 1.56, 0.64, 1)   peak 1.098  ->  30.4px   fits, but only just
-> cubic-bezier(0.34, 1.25, 0.64, 1)   peak 1.020  ->  29.3px   <- what shipped
-> ```
-> 1.56 was also violent when re-triggered every few milliseconds at a chip
-> boundary, which was the first hint that the *ungated* size change was the
-> problem, not its tuning. The clock's pill growth keeps the 1.25 curve; it is
-> one object with no neighbors and no allocation to clip against.
+### ⚠ A 2px band at every chip boundary belongs to both neighbors
 
-### ⚠ A 2px band at every chip boundary lights both neighbors, and no CSS fixes it
-
-waybar's module event regions overlap by 2px, so a pointer in that band is
-claimed by both chips at once and they trade it back and forth, each
-perpetually mid-animation. Mapped from cold starts (park off the bar, walk in,
-hold 1.3s), `ws2` allocation `46..76` against `ws3` allocation `77..107`:
+waybar's module event regions overlap by 2px, so a pointer in that band is claimed
+by both chips at once. Mapped from cold starts, `ws2` allocation `46..76` against
+`ws3` allocation `77..107`:
 
 ```
-x <= 74     ws2 alone, stable 29px
-x = 75, 76  BOTH lit, both ~26px, oscillating
-x >= 77     ws3 alone, stable 29px
+x <= 74     ws2 alone
+x = 75, 76  both
+x >= 77     ws3 alone
 ```
 
-It is deterministic rather than pointer jitter, and nothing in the stylesheet
-causes it: **the event region is the full allocation regardless of the CSS
-margin**: verified, `x=50` hovers `ws2` cleanly and settles at 29px even though
-its resting painted box is only `54..68`. Transition duration does not touch it
-either (110ms and 150ms exits measured the same spread, 21px on the thrashing
-chip). GTK3 CSS has no hysteresis to add.
-
-What the timing *does* control is how violent the trade looks, which is the
-reason the exit is monotonic and short. Anything claiming to have fixed this
-should be checked against the map above.
-
-⚠ **This paragraph used to dismiss `transition-delay` here ("it would trade the
-boundary case straight back for the sweep case, since it cannot tell a re-entry
-from a pass-through"), and that was wrong twice over.** It does not need to tell
-them apart: a delay makes *both* cases free, because neither holds the hover
-state long enough to start the transition. And it costs the sweep case nothing,
-because the delay is on the size only and the ring is what a sweep is for. That
-one sentence is what kept the dwell gate from being tried for as long as it was.
-
-⚠ **What the band costs is now much smaller.** The `~26px, oscillating` above is
-what two chips trading the pointer looked like while an ungated size was
-attached. Re-measured after the gate, walking the pointer to `x=75` and to
-`x=76` and holding: **one chip lit, stable at 31px, over independent 2s and 3s
-dwells**: no second ring and no oscillation in the captures. Two chips may well
-still be trading the pointer underneath; what reaches the screen no longer says
-so. Re-map it before believing any claim that the band itself is gone.
+It is deterministic, and nothing in the stylesheet causes it: the event region is
+the full allocation, whatever the CSS margin is. The dwell gate hides most of it.
+Holding the pointer at `x=75` and at `x=76` for 2 and 3 seconds showed one chip
+lit, stable at 31px. Without the gate both chips oscillated at about 26px.
 
 The lift under the status chips is a drop shadow, since `translateY` does not
-exist here. ⚠ **The clock does not get one, and that is not an oversight.** A
-non-inset shadow on a chip paints a dark oval just inside its pill. On a chip
-that shares a pill with eight others that reads as picking one of them out, and
-on the chip that *is* the pill it reads as a second pill nested 4px inside the
-first. The clock's inset ring was removed for exactly that (it looked like an
-inner pill, which it was); removing only the ring and keeping the shadow draws
-the same nested shape in shadow instead of in light. Both or neither there. It is safe now in a way it would not have
-been before `window#waybar` was tinted: the compositor's blur region is every
-non-transparent pixel, the whole bar strip is already in it, and the shadow
-falls well inside the strip, measured vertical extent y 12..39 against a pill
-interior of y 12..40. Keep it tight anyway; a wide one would smudge across the
-pill even though it can no longer leak blur.
+exist here. Keep it tight: a wide one would smudge across the pill. The clock has
+neither ring nor shadow: on the chip that *is* the pill, both draw a second pill
+4px inside the first.
 
 > [!WARNING]
 > **`transform` does not exist in GTK3, and a stray `transform:` invalidates
@@ -2244,43 +2119,11 @@ pill even though it can no longer leak blur.
 
 > [!CAUTION]
 > **`background-color: transparent` does NOT remove the theme's hover
-> highlight; `background-image: none` is the one that matters.** The GTK theme
-> paints its prelight with a background *image* gradient, so setting the color
-> transparent removes nothing visible; the chip still lit up by **+27**
-> luminance. `config/swaync/style.css` already recorded this for Adwaita's
-> buttons and it applies to waybar's chips too. This cost several rounds,
-> partly because a red-background test proved our own selector *did* paint the
-> chip, which made "our rule isn't reaching it" look wrong when the real
-> answer was "our rule overrides the wrong property".
+> highlight; `background-image: none` does.** The GTK theme paints its prelight
+> with a background *image* gradient, which still lit the chip by **+27**
+> luminance. The same holds for Adwaita's buttons in swaync.
 
-> [!CAUTION]
-> **`cursor set` and `grim -g` DO share a coordinate space: both are global.**
-> This block used to say the opposite (that the cursor commands take no output
-> offset, so "the bar is at y≈26 for them"), and that is wrong. `sway-input(5)`
-> is explicit: `seat <seat> cursor move|set <x> <y>` wraps "to absolute
-> coordinates (**with respect to the global coordinate space**)". Re-measured
-> 2026-09-19 on the three-output dock by parking the pointer and diffing
-> `grim -c` against `grim`: `cursor set 960 700` put the cursor at layout
-> `(959,699)` on eDP-1, and `cursor set 5000 600` at layout `(5000,599)` on
-> DVI-I-1, which output-relative coordinates cannot even express, since that
-> output is 1920 wide. So capturing the bar and pointing at it use the same
-> numbers, offset included.
->
-> ⚠ **What actually produced the bogus y≈26 reading is almost certainly
-> `mouse_warping output`**, which warps the pointer to the center of an output
-> on every `focus output`. It re-bit this audit: a probe that focused an output
-> before each measurement kept finding the cursor at that output's center and
-> reported it as the result of the `cursor set`. Do not change focus inside a
-> pointer measurement, and re-locate the cursor across **every** output rather
-> than the one you expect it on.
->
-> ⚠ Two real traps remain here. `cursor set` returns `success: true` whatever
-> you pass it, so a bad coordinate presents as "hover is broken" on a module
-> whose `:hover` has worked for months. And per the same man page, **"specifying
-> either value as 0 will not update that coordinate"**: `cursor set 0 700` does
-> not move x to 0, it leaves x alone. `seat -` and `seat seat0` behave
-> identically; that is not the variable. The command is also marked
-> **deprecated** in favor of the virtual-pointer protocol.
+To test any of this, see *Screenshots and the pointer*.
 
 ## The battery lives in two places, on purpose
 
