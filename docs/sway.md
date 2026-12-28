@@ -2226,7 +2226,6 @@ scene you lower saturation and **let edge cues carry the material**.
 
 - `@glass-tint`: a dark pigment, not a hue; it deepens the pill it sits in
 - `@glass-edge`: the inset hairline that does the actual work of saying *this one*
-- `@glass-veil`: the same idea at hover strength
 
 ⚠ **Legibility decides these numbers, not taste.** Apple's floor is 4.5:1 for
 text over the material after blur; the focused numeral measures **12.8:1**.
@@ -2339,7 +2338,7 @@ Reload a running session without logging out:
 
 ```bash
 swaymsg reload                    # sway + anything on exec_always
-pkill -SIGUSR2 waybar             # waybar only
+systemctl --user reload-or-restart waybar.service   # waybar only
 swaync-client --reload-config && swaync-client --reload-css
 pkill -x swayosd-server           # restarted by exec_always on the next reload
 ```
@@ -2364,30 +2363,56 @@ except Exception as exc:
 PY
 ```
 
-Under sway you can also verify the result rather than trusting it: `grim -c -g
-"<x>,<y> <w>x<h>" out.png` captures a region with the cursor drawn, which is how
-the tooltips and the swayosd overlay were checked. ⚠ The note that used to sit here (that `grim -g` takes
-**global** coordinates while `swaymsg seat seat0 cursor set` takes
-**output-relative** ones) was **wrong**, and believing it is the easy hour to
-lose. Both are global; see the CAUTION block under *The hover ring* for the
-man-page wording and the re-measurement.
+### Screenshots and the pointer
+
+`grim -c -g "<x>,<y> <w>x<h>" out.png` captures a region with the cursor drawn.
+What goes wrong when you check the desktop this way:
+
+- **`grim -g`, `swaymsg seat - cursor set` and the rects in `get_tree` all use
+  global coordinates.** `eDP-1` is at y=120 on the dock. Only a full screenshot of
+  one output starts at its own 0,0.
+- **`cursor set` returns `success: true` whatever you pass it**, and a value of 0
+  leaves that coordinate as it was (`sway-input(5)`).
+- **`mouse_warping output` moves the pointer to the center of an output on every
+  `focus output`.** Do not change the focus inside a pointer measurement.
+- **`cursor set` fires no motion event**, so there is no `:hover` and no tooltip.
+  Walk the pointer in, and check that the hover ring is there before you conclude
+  anything from its absence:
+
+  ```sh
+  swaymsg "seat - cursor set 1884 180"                      # below the target
+  for i in $(seq 7); do swaymsg "seat - cursor move 0 -5"; sleep 0.12; done
+  sleep 2.5                                                 # past the tooltip delay
+  ```
+
+- **Take shots with the pointer on the button and away from it.** A tooltip is only
+  in the first kind.
+- **Do not match an exact RGB value.** A `box-shadow` blends with what is behind it,
+  so a line that is plainly on screen has no pixel of its own color.
+- **A closed panel looks like a clean one.** Check that its namespace is in
+  `layer_shell_surfaces` (`swaymsg -t get_outputs`) first;
+  `swaync-client --reload-css` can leave it closed.
+- `swaymsg seat - cursor press button1` did not activate GTK buttons here. Emit
+  `clicked` on the widget instead.
+- `pkill -f sway-calendar` kills your own shell, whose command line contains the
+  string.
+- An offscreen GTK harness answers questions about allocation, but it does not
+  reproduce the clipping of a chip on the bar.
 
 ## The clock is the center module, and the calendar is a real window
 
-The clock sits in waybar's **`modules-center`**, where `sway/window` used to be.
-Consequence, stated plainly because it has already misled two comments in
-`config/sway/config`: **the window title is not displayed anywhere on this
-desktop**: no titlebars, and now nothing in the bar either. Putting
-`"sway/window"` back in `modules-center` restores it, and the clock then has to
-move back to `modules-right`.
+The clock sits in waybar's **`modules-center`**. **The window title is not displayed
+anywhere on this desktop**: there are no titlebars, and nothing in the bar shows
+it. To get it back, define `"sway/window"` in `modules-center`, move the clock to
+`modules-right` and change `--anchor` for `sway-calendar` to `right`, both in
+`config/waybar/config` and in `config/sway/config`.
 
 Left-clicking the clock opens `sway-calendar`.
 
 ### Why the calendar is a separate window and not waybar's
 
 waybar's clock *can* render a calendar: `tooltip-format` accepts `{calendar}`,
-and `actions.on-scroll-up: shift_up` flips months. That is what this used to do,
-and it cannot be browsed, because **a GTK tooltip is hover-only and waybar has no
+and `actions.on-scroll-up: shift_up` flips months. It cannot be browsed, because **a GTK tooltip is hover-only and waybar has no
 lever to open one on click or keep it open**:
 
 - reaching for a month arrow moves the pointer off the clock, which dismisses the
@@ -2404,23 +2429,17 @@ loss once armed.
 
 ### It is a layer-shell panel, which is what stops it jumping
 
-**First version was a plain xdg_toplevel (as the retired `sway-quickpanel` was), and that was the
-wrong shape.** A Wayland client cannot position its own toplevel: there is no
-`move()`; sway owns the position. So sway placed it mid-screen and a `swaymsg move
-absolute position` dragged it under the clock a frame or two later, which is
-**visible**: the calendar appeared in the middle of the screen and slid. That is
-not tunable, only shrinkable, because the move can by definition only happen once
-the surface already exists.
+A Wayland client cannot position its own toplevel: sway places it mid-screen, and a
+`swaymsg move absolute position` drags it under the clock a frame or two later,
+**visibly**.
 
 `zwlr_layer_shell_v1` expresses position as anchors and margins that the
 compositor applies in the **initial configure**, so the first frame is already in
 place. It is what waybar and swaync themselves use. Verified top edge y=**52**,
 the same row as the control center, so the two line up when both are open.
 
-It also deletes a pile of incidental machinery: no `for_window` rules, no `app_id`
-criteria, no IPC round-trip, no retry loop, no output arithmetic, and no
-`client.focused` border (a layer surface gets none), so the blue focus ring the
-toplevel version had is simply gone.
+It also needs no `for_window` rules, and none can match it: a layer surface is not
+in the window tree, and gets no `client.focused` border.
 
 ```python
 GtkLayerShell.init_for_window(win)                  # before the first map
@@ -2434,25 +2453,15 @@ set_anchor(TOP, True); set_margin(TOP, GAP)
 `GAP` is **0** because a layer surface's margins resolve against the **usable
 area**, so waybar's 52px exclusive zone is already subtracted (no bar arithmetic),
 and a tiled window starts at that same y, so any margin drops the calendar
-below the window beside it. (It was 6, from a comment that put the zone at 46 by
-omitting waybar's `margin-bottom`; see *Margins* above.)
+below the window beside it; see *Margins* below.
 `--anchor left|center|right` must match which module list holds the clock.
 
 > [!CAUTION]
 > **A layer surface fires a spurious `focus-in` → `focus-out` immediately after
 > map, and a bare close-on-focus-loss handler therefore kills it before it
 > draws.** Symptom: the script exits **0 instantly**: no window, no output, no
-> error, nothing to grep for. The same handler is correct on an xdg_toplevel
-> (an xdg_toplevel can, which is what the retired `sway-quickpanel` relied on),
-> so the port to layer-shell is what broke it.
-> Gating on "have we ever had focus" does **not** help: the spurious `focus-in`
-> already set that. Traced with signal logging:
->
-> ```
-> SIGNAL: map-event
-> SIGNAL: focus-in
-> SIGNAL: focus-out, _had_focus= True     <- quits here
-> ```
+> error, nothing to grep for. Gating on "have we ever had focus" does **not** help:
+> the spurious `focus-in` already set that.
 >
 > Fix is a `FOCUS_ARM_MS` (500ms) arming delay: ignore focus events through the
 > startup churn, then behave normally.
@@ -2488,9 +2497,8 @@ The difference is compilation: Python never caches the bytecode of the script it
 is given, so each click used to compile a whole panel in order to skip it.
 
 > [!CAUTION]
-> **The click must not import GTK.** The first version of this optimization
-> reached the dispatch only after `import gi` and measured **~280ms per click**,
-> i.e. no better than spawning a fresh calendar. So the scripts import nothing but
+> **The click must not import GTK.** With `import gi` before the dispatch a click
+> measured **~280ms**, no better than a fresh calendar. So the scripts import nothing but
 > `panels/server.py` until they know they are the server:
 >
 > ```python
@@ -2518,9 +2526,8 @@ Consequences worth knowing:
 - **The autostart deliberately has no `pgrep` guard.** `pgrep -f sway-calendar`
   would match the `sh -c` running the line itself and never fire, the same
   self-match trap the `autotiling` comment records. The script guards itself with a
-  lock instead (see *Clicking the clock again closes it*), which is what makes it
-  safe under `exec_always` re-running on every reload. Verified: two consecutive
-  `swaymsg reload`s leave exactly one resident server.
+  lock instead (see *Clicking the clock again closes it*), so a reload leaves
+  exactly one server.
 
 ### The font is Cantarell, the one place here that is not IosevkaTerm
 
@@ -2563,15 +2570,11 @@ Consequences, all intended:
 
 - **While open, the calendar is modal**: the dismissing click does not pass through
   to the window beneath. GNOME's shell popovers behave the same way.
-- **The offsets moved off the surface and onto the box.** `GAP` / `EDGE_MARGIN` are
-  now GTK margins on the panel widget, because surface margins would inset the
-  *clickable region* instead. The surface's top edge is the usable area's top
-  (waybar's zone already subtracted), so `GAP` 6 still lands the panel on y52,
-  verified: visible panel top 52, allocation y 6 within the surface, therefore
-  surface top 46.
+- **The offsets are on the box, not on the surface.** `GAP` and `EDGE_MARGIN` are
+  GTK margins on the panel widget, because surface margins would inset the
+  *clickable region* instead.
 - **The bar stays clickable.** `set_exclusive_zone(0)` means the surface starts at
-  46, and waybar occupies 0-45, so the clock still receives its own clicks and the
-  toggle keeps working. That is the number to check if the clock ever goes dead.
+  y=52, below waybar's exclusive zone, so the clock still receives its own clicks.
 - **The window background must be transparent and the *box* opaque**, or the panel
   paints the entire screen. `Gdk.Screen.get_rgba_visual()` is non-null and the
   screen is composited here, so `background-color: transparent` on `window` is
@@ -2598,8 +2601,7 @@ Consequences, all intended:
 
 **This needs an explicit single-instance check and cannot be left to focus-out.**
 waybar's surface requests no keyboard focus, so clicking the clock does not
-deliver a focus-out to the calendar; an early version just stacked a second
-calendar on top of the first. The resident server holds an `flock` on a pidfile in
+deliver a focus-out to the calendar. The resident server holds an `flock` on a pidfile in
 `$XDG_RUNTIME_DIR`, and a click that finds the lock taken sends the pid in it
 **`SIGUSR1`**, which toggles visibility.
 
@@ -2607,19 +2609,14 @@ calendar on top of the first. The resident server holds an `flock` on a pidfile 
   harmless: the lock is free, and the click starts a fresh server. The file is
   never removed, because deleting a locked file would let two servers each hold a
   lock on a different one.
-- **The lock is taken before GTK is imported.** Writing the pidfile only once the
-  window was built left some 300 ms in which a second start did not see the first.
+- **The lock is taken before GTK is imported.** Otherwise a second start would not
+  see the first for some 300 ms.
 - **`SIGUSR1` is ignored until the real handler is installed**, and across the
   `execv` respawn. Its default action is to kill, so a click landing in either
-  window would otherwise have ended the server.
+  window would end the server.
 
-Verified: open → close → open → close, and exactly one resident server across
-repeated `swaymsg reload`s.
-
-The clock's `tooltip` is now `false`. Keeping both was considered and rejected:
-two calendars, one of which vanishes when you try to use it, is worse than one
-that works. It also removes a second problem for free: a clock tooltip is its own
-surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
+The clock's `tooltip` is `false`: a second calendar that vanishes when you reach for
+it helps nobody, and the tooltip would overlap the panel.
 
 | Input | Action |
 |---|---|
@@ -2648,36 +2645,16 @@ surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
 > resolved first, finds no requirement, loads the newest on the system (GTK **4**),
 > and then `require_version("Gtk", "3.0")` fails with `RepositoryError: Requiring
 > namespace 'Gdk' version '3.0', but '4.0' is already loaded`. `py_compile` does
-> **not** catch it; this file shipped with that bug until its first real run, and
-> a test harness importing the module hit the same thing from the other side.
-
-> [!TIP]
-> **Two traps when testing this from a script rather than by hand.**
-> - **`pkill -f sway-calendar` kills your own shell.** `-f` matches full command
->   lines and yours contains the string. Use `swaymsg '[app_id="sway-calendar"] kill'`.
->   Same self-match trap the `autotiling` comment in `config/sway/config` records.
-> - **`swaymsg -t get_tree` rects are GLOBAL; screenshots are output-local.**
->   `eDP-1` is at global y=120 here, so cropping a window's tree rect out of a
->   `grim` capture needs y−120. Getting it wrong crops a band of terminal and
->   looks like the window rendered without its header.
->
-> Synthetic clicks via `swaymsg seat - cursor press button1` report
-> `"success": true` but did **not** activate GTK buttons here, even with the
-> pointer walked in via `cursor move`. Verify the widgets by emitting `clicked`
-> and feeding `Gdk.EventKey` to the handler instead; that is what the checks in
-> *Validating a change* do.
+> **not** catch it.
 
 ## Notifications: swaync, with mako as fallback
 
 > [!WARNING]
-> **`swaync-client` BLOCKS when no daemon is running; it does not fail.** This
-> caused a real outage: the autostart line read
-> `if swaync-client --reload-config; then …; else swaync; fi`, on the assumption
-> that the reload fails when nothing is listening. It does not. It prints
+> **`swaync-client` BLOCKS when no daemon is running; it does not fail.** It prints
 > `Could not connect to CC service. Will wait for connection...` and waits
-> forever, so the `else` is unreachable and **swaync never starts at all**,
-> observed still hung 24 minutes into a fresh session. Symptom: the control
-> center "stops opening" and the waybar bell does nothing, silently.
+> forever. So in `if swaync-client --reload-config; then …; else swaync; fi` the
+> `else` is unreachable, and **swaync never starts at all**: the control center does
+> not open and the waybar bell does nothing, silently.
 >
 > The condition must be `pgrep`, never the client's exit code:
 >
@@ -2725,26 +2702,14 @@ section, so GNOME does not start it.
 
 ## One destination: a readout left-clicks to the surface that can operate it
 
-That is a rule, not four independent choices; keep it when adding a readout.
-
-It began as something stricter: *every* readout ran `swaync-client -t -sw`, on the
-reasoning that if the numbers live one click away (see *The bar shows almost no
-numbers*), that click has to be predictable, and a cluster where each glyph opens
-a different tool reintroduces the friction the restrained bar removes.
-
-That reasoning was sound while swaync was the only panel. `sway-controlcenter`
-broke the tie by being able to *act*: it carries a real volume slider, a sink
-picker and the wifi picker. Sending the speaker glyph past it to a notification
-list is the surprise. So the rule now splits by capability, which is just as
-predictable and answers the question the click was actually asking:
-
 **A readout with a control surface opens it. A readout with only a number opens
 the panel that holds the number.**
 
 | module | left | middle | right |
 |---|---|---|---|
 | `pulseaudio` | `sway-controlcenter`: slider + sink picker | swaync | `pavucontrol` |
-| `network` | `sway-controlcenter`: the wifi picker | swaync | `nm-connection-editor` |
+| `network`, `custom/network` | `sway-controlcenter`: the wifi picker | swaync | `nm-connection-editor` |
+| `bluetooth` | `sway-controlcenter`: the device list | swaync | `blueman-manager` |
 | `battery` | swaync: nothing to operate, and it holds the percentage | — | — |
 | `custom/notification` | swaync: it *is* the swaync button | — | DND toggle |
 | `clock` | `sway-calendar` | — | — |
@@ -2752,31 +2717,15 @@ the panel that holds the number.**
 Secondary buttons are still the **only** route to those tools from the bar, so
 none of them is interchangeable.
 
-Two things not to undo by accident:
+`idle_inhibitor` is exempt: it is not a readout, and a click toggles it.
 
-- **`nm-connection-editor` moved to right-click; it was not dropped.** It is what
-  justifies `network-manager-gnome` in `swayPackages`, so check there before
-  deleting that line. nm-applet's *other* job (being NetworkManager's secret
-  agent, i.e. the wifi password prompt) is independent of any click and comes
-  from the `exec nm-applet` line in `config/sway/config`.
-- **`idle_inhibitor` is deliberately exempt.** It is not a readout; it toggles a
-  Wayland object it holds on waybar's own surface (see the `modules-right`
-  comment), so sending it to the control center would break the one thing it does.
-
-`battery` had no click action at all before, so nothing was displaced there.
-
-## The control hub (what used to be "the notification bell")
+## The control hub
 
 `custom/notification` is the **last** entry in `modules-right` and its glyph is
 `md-tune` (U+F062E, two horizontal sliders), the same shorthand macOS uses for
-Control Center. It stopped being "notifications" when it took the corner: behind
-it are the volume and brightness sliders, the system readouts, the session
-actions and the notification list. DND swaps to `md-weather_night` (U+F0594),
+Control Center. Behind it are the volume and brightness sliders, the system
+readouts, the session actions, power and the notification list. DND swaps to `md-weather_night` (U+F0594),
 the crescent macOS uses for Focus. Unread count still reads out via `{icon}{}`.
-
-Moved *into* the panel: **power** (it was already there: swaync's buttons-grid
-ran the same `sway-powermenu`, so the bar entry was a second door to one room)
-and the **hardware readouts** (now the `system-stats` widget).
 
 Deliberately **left on the bar**: `idle_inhibitor`. It is not a readout; it is
 the thing that actually holds the Wayland `zwp_idle_inhibitor_v1` object on
@@ -2784,10 +2733,6 @@ waybar's own surface. A swaync button can only run a shell command and nothing
 on `PATH` holds that object; the nearest shell equivalent (killing `swayidle`)
 would also drop `before-sleep "$lock"`, so a lid-close suspend would stop locking
 the screen. Correct where it is.
-
-`custom/power` is still **defined** but out of `modules-right`; re-adding it is
-one array entry, and its comment is the only written copy of the
-`$HOME`-not-a-bare-name / GDM-PATH trap.
 
 ### ✅ RESOLVED: the "disjointed corners" at the top right of the panel
 
