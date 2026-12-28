@@ -23,7 +23,6 @@ swaysock_of() {
 # could serve only one of them.
 keep_idle() {
     session=$(session_id "$SWAYSOCK")
-    [ -n "$session" ] || return
     exec 9>"$SWAYSOCK.$session.idle"
     flock -n 9
     [ $? -ne 1 ] || return # any other failure, such as no flock, must still lock
@@ -33,7 +32,8 @@ keep_idle() {
         [ "$(swaysock_of "$pid")" = "$SWAYSOCK" ] && newer_than "$pid" "$SWAYSOCK" && return
     done
 
-    while [ "$(session_id "$SWAYSOCK")" = "$session" ]; do
+    # Starts before any check of the id: a lookup that fails must still lock.
+    while :; do
         # after-resume relights the outputs on every wake, so a suspend taken
         # while the 900s timeout had them off cannot come back to a black screen.
         # It fires twice because a DisplayLink output is still re-enumerating
@@ -49,10 +49,11 @@ keep_idle() {
             after-resume 'swaymsg "output * power on"; (sleep 5; swaymsg "output * power on") &' \
             9>&-
         sleep 2 9>&-
+        [ -n "$session" ] && [ "$(session_id "$SWAYSOCK")" = "$session" ] || break
         # swayidle exits when it loses D-Bus, and one started before logind is
         # back never reacts to `loginctl lock-session`. It still locks on idle
         # and before sleep, so do not wait forever.
-        [ "$(session_id "$SWAYSOCK")" = "$session" ] && timeout 30 sh -c '
+        timeout 30 sh -c '
             until busctl --system get-property org.freedesktop.login1 \
                 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited
             do sleep 1; done' >/dev/null 2>&1 9>&-

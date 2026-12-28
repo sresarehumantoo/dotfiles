@@ -316,6 +316,38 @@ func TestSwayidleStartsWithoutFlock(t *testing.T) {
 	}
 }
 
+func TestSwayidleStartsWithoutASessionID(t *testing.T) {
+	t.Parallel()
+	s := newSwayHost(t).compositor(t, "a", "wayland-1")
+	if err := os.Remove(filepath.Join(s.path, "awk")); err != nil {
+		t.Fatal(err)
+	}
+	s.load()
+	first := s.locker()
+	s.load()
+	if got := s.locker(); got != first {
+		t.Errorf("swayidle was %d, is %d after a reload", first, got)
+	}
+	s.crash()
+	s.ended()
+}
+
+func TestSwayidleOfAnEarlierSessionDoesNotCount(t *testing.T) {
+	t.Parallel()
+	h := newSwayHost(t)
+	old := h.compositor(t, "a", "wayland-2")
+	old.run("swayidle &")
+	old.locker()
+	time.Sleep(2100 * time.Millisecond)
+
+	s := h.compositor(t, "a", "wayland-1")
+	s.load()
+	time.Sleep(time.Second)
+	if n := len(s.lockers()); n != 2 {
+		t.Errorf("%d swayidle processes, want the old one and a new one", n)
+	}
+}
+
 func TestExistingSwayidleIsKept(t *testing.T) {
 	t.Parallel()
 	s := newSwayHost(t).compositor(t, "a", "wayland-1")
