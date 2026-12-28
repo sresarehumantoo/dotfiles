@@ -614,7 +614,8 @@ exec autotiling
 # Low battery warnings. pgrep because it outlives the compositor: it is a D-Bus
 # client with no Wayland connection to lose. It notifies as soon as it starts, and
 # D-Bus answers that with mako when swaync is not up yet, which then cannot start.
-exec_always sh -c 'command -v poweralertd >/dev/null 2>&1 && { gdbus wait --session --timeout 15 org.freedesktop.Notifications; pgrep -x poweralertd >/dev/null || poweralertd; } &'
+# The lock keeps a reload during the wait from starting a second one.
+exec_always sh -c 'command -v poweralertd >/dev/null 2>&1 && ! pgrep -x poweralertd >/dev/null && flock -n "$XDG_RUNTIME_DIR/poweralertd.lock" sh -c "gdbus wait --session --timeout 15 org.freedesktop.Notifications; exec poweralertd" &'
 
 # Polkit agent — REQUIRED. Without it GUI privilege prompts silently fail.
 # On Debian the path is /usr/libexec/, NOT /usr/lib/mate-polkit/. Confirm on
