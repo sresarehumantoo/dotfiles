@@ -18,6 +18,7 @@ func RegisterAllModules() {
 	core.RegisterModule(&FontsModule{})
 	core.RegisterModule(&OmzModule{})
 	core.RegisterModule(&ShellModule{})
+	core.RegisterModule(&PowershellModule{})
 	core.RegisterModule(&DevtoolsModule{})
 	core.RegisterModule(&GitModule{})
 	core.RegisterModule(&NvimModule{})

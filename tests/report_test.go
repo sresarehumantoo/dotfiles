@@ -218,7 +218,7 @@ func TestCollectDiff_AbsentAppIsNotDrift(t *testing.T) {
 	t.Cleanup(core.ResetDotfilesDir)
 
 	for _, e := range modules.CollectDiff().Entries {
-		if e.Name != "sway" && e.Name != "ghostty" {
+		if e.Name != "sway" && e.Name != "ghostty" && e.Name != "powershell" {
 			continue
 		}
 		if len(e.Problems) > 0 || !e.Absent {

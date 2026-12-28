@@ -15,7 +15,7 @@ func TestRegistryOrder(t *testing.T) {
 
 	expected := []string{
 		"locale", "packages", "tealdeer", "extras", "toolkit", "delta", "fonts", "omz",
-		"shell", "devtools", "git", "nvim", "windev", "tmux",
+		"shell", "powershell", "devtools", "git", "nvim", "windev", "tmux",
 		"konsole", "ghostty", "sway", "aerospace", "sketchybar", "mackeys", "alttab", "htop", "newsboat", "docs", "claude", "opencode", "wsl", "vmguest", "defaultshell",
 	}
 
