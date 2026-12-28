@@ -313,8 +313,8 @@ workspace and the hover ring are a dark pigment plus a lit edge rather than a
 hue (see *The glass tint*), and the clock is plain `@text`.
 
 Modules that hide themselves entirely when idle: `privacy` (mic/camera/
-screenshare), `mpris`, `network#vpn`, `bluetooth` and `tray`. An indicator that is always lit
-is one you stop seeing.
+screenshare), `mpris`, `network#vpn`, `bluetooth` and `tray`. An indicator that is
+always lit is one you stop seeing.
 
 ## The tray, and the broker that makes it possible
 
@@ -953,11 +953,11 @@ int min = int.max (0, get_prop<int> (config, "min"));
 slider.set_range (min, 100);      // src/controlCenter/widgets/backlight/backlight.vala
 ```
 
-This gives the *whole* contract, not just a clamp. `min` moves the GtkAdjustment's **lower bound**, and GtkScale places its
-handle at `(value − lower) / (upper − lower)`, so the track itself becomes the
-user scale. Hard left is real `5%`, hard right is `100%`, linear between:
-algebraically the same map as `real = 5 + user × 95 / 100`. To check it, force the hardware under the floor and screenshot
-the panel:
+This gives the *whole* contract, not just a clamp. `min` moves the GtkAdjustment's
+**lower bound**, and GtkScale places its handle at `(value − lower) / (upper −
+lower)`, so the track itself becomes the user scale. Hard left is real `5%`, hard
+right is `100%`, linear between: algebraically the same map as `real = 5 + user × 95
+/ 100`. To check it, force the hardware under the floor and screenshot the panel:
 
 ```sh
 brightnessctl -q set 3% && swaync-client -op && sleep 1.2 && grim /tmp/t.png
@@ -1084,10 +1084,10 @@ three should appear, the stock build has none):
 strings /usr/local/bin/swaync | grep -oE 'system-stats|control_center_cc_fade_value_cb|layer-shell-cover-other-outputs' | sort -u
 ```
 
-**`system-stats`** is the cpu, memory, temperature and battery readout. It exists because swaync 0.11 has no widget that can show
-a *changing* value: `label` takes a static `text` and there is no
-exec-and-refresh anywhere in the widget set. Three things it deliberately gets
-right:
+**`system-stats`** is the cpu, memory, temperature and battery readout. It exists
+because swaync 0.11 has no widget that can show a *changing* value: `label` takes a
+static `text` and there is no exec-and-refresh anywhere in the widget set. Three
+things it deliberately gets right:
 
 - **Polling is bound to `on_cc_visibility_change`**, so a closed panel costs
   nothing. Same contract the backlight widget uses for its sysfs monitor.
@@ -1145,9 +1145,10 @@ it. `layer-shell-cover-other-outputs: false` is set in
 ### waybar is a local build (0.16.0 + on-click output routing)
 
 trixie ships 0.12.0. The build exists to close **one gap**: a bar module's
-`on-click` handler has no way to know which output's bar it fired on. waybar sets `WAYBAR_OUTPUT_NAME` for a custom module's
-`exec`, but not for `on-click`, `on-scroll` or `on-update`. So a click on
-eDP-1's bar and a click on DVI-I-1's bar produce identical env.
+`on-click` handler has no way to know which output's bar it fired on. waybar sets
+`WAYBAR_OUTPUT_NAME` for a custom module's `exec`, but not for `on-click`,
+`on-scroll` or `on-update`. So a click on eDP-1's bar and a click on DVI-I-1's bar
+produce identical env.
 
 Without it the panels open on the *focused* output rather than the *clicked* one,
 because hovering a bar moves no focus, even with focus_follows_mouse on. With it,
@@ -1189,10 +1190,11 @@ that sends input and shares no screen:
   size of the whole layout.
 
 > [!IMPORTANT]
-> **0.1.22 asks before every remote session.** The dialog offers "always allow" only to a program with an app id, which a
-> Deskflow started from the host usually lacks, and the unit's
-> `ProtectHome=read-only` would stop luminous from saving that answer anyway.
-> So allow it by hand, in `~/.config/xdg-desktop-portal-luminous/whitelist.json`:
+> **0.1.22 asks before every remote session.** The dialog offers "always allow" only
+> to a program with an app id, which a Deskflow started from the host usually lacks,
+> and the unit's `ProtectHome=read-only` would stop luminous from saving that answer
+> anyway. So allow it by hand, in
+> `~/.config/xdg-desktop-portal-luminous/whitelist.json`:
 >
 > ```json
 > {"remote":["","org.deskflow.deskflow"]}
@@ -1420,8 +1422,8 @@ Every module sets `background-color: transparent`; a pill is painted on its
 *container*. There are two on the right, because indicators that hide when idle
 would otherwise grow and shrink the pill that holds the permanent icons:
 
-- `group/indicators`: privacy · mpris · network#vpn · bluetooth · tray. **Every member must be
-  self-hiding**; an always-visible module in here pins the pill open.
+- `group/indicators`: privacy · mpris · network#vpn · bluetooth · tray. **Every
+  member must be self-hiding**; an always-visible module in here pins the pill open.
 - `group/status`: idle_inhibitor · pulseaudio · network · custom/network ·
   battery · custom/notification (hub still last, at the corner).
 
@@ -1447,8 +1449,8 @@ swaymsg -t get_outputs | jq -r '.[].layer_shell_surfaces[]?.namespace'
 ```
 
 `waybar` · `swaync-control-center` · `swaync-notification-window` · `launcher`
-(fuzzel) · `swayosd` · `sway-calendar` · `sway-controlcenter` · `wallpaper` (swaybg; **never blur
-this**, it is what everything else samples).
+(fuzzel) · `swayosd` · `sway-calendar` · `sway-controlcenter` · `wallpaper` (swaybg;
+**never blur this**, it is what everything else samples).
 
 > [!WARNING]
 > **prgname does NOT set a layer-shell namespace.** Without
@@ -1722,9 +1724,9 @@ So `shown` is floated last, before any placement or focus.
 Two things that will waste time when checking this by hand:
 
 - **sway sometimes wraps a floated window in a NEW floating container**, so a
-  workspace's `floating_nodes` holds wrapper ids rather than window ids.
-  Comparing those to a window id silently never matches. Walk into each floating node for the `pid`-bearing
-  child instead.
+  workspace's `floating_nodes` holds wrapper ids rather than window ids. Comparing
+  those to a window id silently never matches. Walk into each floating node for the
+  `pid`-bearing child instead.
 - **Luminance will not tell a dark terminal from a dark browser.** Measured 38.1
   against 39.8 mean on the two states, i.e. indistinguishable. Identify the
   visible window from the tree, not from a screenshot.
@@ -1791,11 +1793,11 @@ and cannot be rounded, and one module has one `on-click`, so per-workspace click
 goes away.
 
 > [!IMPORTANT]
-> **Why a server plus `tail`, and not nine subscribers.** waybar instantiates
-> every module **once per bar**, so on the dock that is 9 × 3 = **27 processes**.
-> As Python subscribers of ~10 MB each they would take ~300 MB. One server holds the single
-> sway subscription and appends each slot's state to its own file; the clients
-> are a bare `tail -F`, ~1 MB each.
+> **Why a server plus `tail`, and not nine subscribers.** waybar instantiates every
+> module **once per bar**, so on the dock that is 9 × 3 = **27 processes**. As
+> Python subscribers of ~10 MB each they would take ~300 MB. One server holds the
+> single sway subscription and appends each slot's state to its own file; the
+> clients are a bare `tail -F`, ~1 MB each.
 >
 > ⚠ **The module `exec` must stay a plain `tail`.** Anything carrying its own
 > interpreter gets multiplied by 27. `-F` (not `-f`) follows by name, so it
@@ -1840,32 +1842,21 @@ mkdir -p /tmp/sweep
 for i in $(seq -w 1 10); do grim -g "0,120 400x52" /tmp/sweep/$i.png; done
 ```
 
-## ⚠ Two bar modules poll, and both defaulted to 60s
+## ⚠ Two bar modules poll, and both default to 60s
 
-`network` and `battery` are **poll-only**, and waybar's default `interval` is
-**60 seconds** for both. Neither failure looks like a stale readout; it looks
-like the bar is broken:
+waybar's default `interval` is **60 seconds** for `network` and `battery`. Both are
+set to 5 here, which costs reading a few small sysfs files. Without it the bar does
+not look stale, it looks broken:
 
-- **network** appeared frozen: everything nl80211-derived (essid, signal
-  strength, the icon ramp) refreshes only on that timer.
-- **battery** took up to a minute to show `format-charging` after the charger
-  went in, and the one moment anyone looks at the battery icon is the moment
-  they plug in.
+- **network**: everything from nl80211 (essid, signal strength, the icon ramp) is
+  read only on that timer.
+- **battery**: waybar 0.12.0 reads it only on that timer, so `format-charging` took
+  up to a minute to appear after the charger went in. waybar 0.16.0 also listens
+  for `power_supply` events from the kernel. The timer still covers a change that
+  sends no event.
 
-Both are now `"interval": 5`. The cost is reading a few small sysfs files.
-
-> [!IMPORTANT]
-> **There is no event-driven alternative for battery, and the binary makes it
-> look like there is.** waybar links `libudev`/`libgudev` and carries the whole
-> `udev_monitor` API, but that monitor belongs to the **backlight** module:
-> `backlight` is the only subsystem string in the binary, and there is no
-> `power_supply` string at all. `waybar-battery(5)` documents exactly one knob,
-> `interval`.
->
-> Nor could it be inotify-driven, which is the other instinct: **the kernel does
-> not emit inotify events for sysfs *attribute* changes**, so watching
-> `/sys/class/power_supply/*/status` can never work. Polling is the only
-> mechanism available.
+inotify is no way out: **the kernel does not emit inotify events when a sysfs
+attribute changes**, so watching `/sys/class/power_supply/*/status` cannot work.
 
 ## Bar geometry is one set: gaps, margins and pill height
 
@@ -1970,8 +1961,8 @@ region still has the resting width.
 
 `padding + margin = 12` throughout, so the allocation is 31 for all nine chips
 in every state and no bloom can move a neighbor. The status cluster does the
-same at allocation 33 (`min-width 13 + padding sum 18 + margin 1` at rest,
-`min-width 15 + margin 0` settled).
+same at allocation 33: `min-width` 13, with a padding sum of 18 and 1px margins at
+rest, and a padding sum of 20 and no margin when settled.
 
 > [!CAUTION]
 > **⚠ TWO PROPERTIES THAT COMPENSATE EACH OTHER MUST CHANGE BY THE SAME AMOUNT
@@ -2159,7 +2150,7 @@ agreeing at 40%.
 
 ## The glass tint, and where the accent went
 
-**Four surfaces share one material**: the bar, the swaync control center, the two
+**Four surfaces share one material**: the bar, the swaync control center, the
 layer-shell panels and the fuzzel launcher. They are all a dark pigment
 (`#0b0b11`) plus a lit hairline, all have a corner radius of 16px, and **none of
 them carries an accent hue in a resting state**.
@@ -2264,12 +2255,13 @@ Result: oval width spread **0px**, ink centered to within **±0.5px**.
 > `padding: 0 10px` in a color rule further down overrides `padding-left` and
 > `padding-right` at equal specificity. One chip, one place for its padding.
 
-**The chip margins are all 1px on purpose.** The ink-to-ink gaps come out at
-**23 / 21 / 24 / 24 px**, and evening them is not worth it: the volume ramp is three glyphs whose ink is **4.9 / 7.3 /
-9.8px** wide, so two of those four gaps swing **±2.4px** with nothing but the
-volume level. Tuning them to the pixel would be tuning to one screenshot of one
-volume. The same caveat is why `pulseaudio`'s own correction is 1px rather than
-an exact value: its offset is 0.00 / 0.40 / 1.62px depending on level.
+**The chip margins are all 1px on purpose.** The ink-to-ink gaps come out at **23 /
+21 / 24 / 24 px**, and evening them is not worth it: the volume ramp is three glyphs
+whose ink is **4.9 / 7.3 / 9.8px** wide, so two of those four gaps swing **±2.4px**
+with nothing but the volume level. Tuning them to the pixel would be tuning to one
+screenshot of one volume. The same caveat is why `pulseaudio`'s own correction is
+1px rather than an exact value: its offset is 0.00 / 0.40 / 1.62px depending on
+level.
 
 End clearance inside the pill is **5px** each side (`#status` padding 4 + the
 chip's 1px margin) against 2px between chips, measured symmetric (pill interior
@@ -2380,7 +2372,7 @@ What goes wrong when you check the desktop this way:
   anything from its absence:
 
   ```sh
-  swaymsg "seat - cursor set 1884 180"                      # below the target
+  swaymsg "seat - cursor set 1884 180"                      # below the target, on eDP-1
   for i in $(seq 7); do swaymsg "seat - cursor move 0 -5"; sleep 0.12; done
   sleep 2.5                                                 # past the tooltip delay
   ```
@@ -2411,9 +2403,10 @@ Left-clicking the clock opens `sway-calendar`.
 
 ### Why the calendar is a separate window and not waybar's
 
-waybar's clock *can* render a calendar: `tooltip-format` accepts `{calendar}`,
-and `actions.on-scroll-up: shift_up` flips months. It cannot be browsed, because **a GTK tooltip is hover-only and waybar has no
-lever to open one on click or keep it open**:
+waybar's clock *can* render a calendar: `tooltip-format` accepts `{calendar}`, and
+`actions.on-scroll-up: shift_up` flips months. It cannot be browsed, because **a GTK
+tooltip is hover-only and waybar has no lever to open one on click or keep it
+open**:
 
 - reaching for a month arrow moves the pointer off the clock, which dismisses the
   surface you are reaching into;
@@ -2498,8 +2491,8 @@ is given, so each click used to compile a whole panel in order to skip it.
 
 > [!CAUTION]
 > **The click must not import GTK.** With `import gi` before the dispatch a click
-> measured **~280ms**, no better than a fresh calendar. So the scripts import nothing but
-> `panels/server.py` until they know they are the server:
+> measured **~280ms**, no better than a fresh calendar. So the scripts import
+> nothing but `panels/server.py` until they know they are the server:
 >
 > ```python
 > code = server.client_fast_path("sway-calendar", __doc__, sys.argv[1:])
@@ -2600,8 +2593,8 @@ Consequences, all intended:
 ### Clicking the clock again closes it
 
 **This needs an explicit single-instance check and cannot be left to focus-out.**
-waybar's surface requests no keyboard focus, so clicking the clock does not
-deliver a focus-out to the calendar. The resident server holds an `flock` on a pidfile in
+waybar's surface requests no keyboard focus, so clicking the clock does not deliver
+a focus-out to the calendar. The resident server holds an `flock` on a pidfile in
 `$XDG_RUNTIME_DIR`, and a click that finds the lock taken sends the pid in it
 **`SIGUSR1`**, which toggles visibility.
 
@@ -2724,8 +2717,9 @@ none of them is interchangeable.
 `custom/notification` is the **last** entry in `modules-right` and its glyph is
 `md-tune` (U+F062E, two horizontal sliders), the same shorthand macOS uses for
 Control Center. Behind it are the volume and brightness sliders, the system
-readouts, the session actions, power and the notification list. DND swaps to `md-weather_night` (U+F0594),
-the crescent macOS uses for Focus. Unread count still reads out via `{icon}{}`.
+readouts, the session actions and the notification list. DND swaps to
+`md-weather_night` (U+F0594), the crescent macOS uses for Focus. Unread count still
+reads out via `{icon}{}`.
 
 Deliberately **left on the bar**: `idle_inhibitor`. It is not a readout; it is
 the thing that actually holds the Wayland `zwp_idle_inhibitor_v1` object on
