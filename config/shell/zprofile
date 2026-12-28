@@ -9,9 +9,7 @@
 # ~/.profile into the session and every terminal inherits it. That is a
 # convention, not a guarantee, and it does not hold here: measured on this box
 # 2026-09-12, the session PATH carried /opt/swayfx/bin and ~/.cargo/bin but NOT
-# ~/.local/bin, which ~/.profile prepends, i.e. GDM never sourced it. It is the
-# same root cause as the "GDM starts sway without a login shell" note in
-# config/waybar/config, seen from the other side.
+# ~/.local/bin, which ~/.profile prepends, i.e. GDM never sourced it.
 #
 # Under WSL it is never invisible: wsl.exe launches the login shell directly, so
 # there is no desktop session to inherit from and nothing sources ~/.profile at

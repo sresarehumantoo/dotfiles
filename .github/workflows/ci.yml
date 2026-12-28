@@ -49,6 +49,12 @@ jobs:
       - name: Test (race detector)
         run: make test-race
 
+      - name: Install pytest
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pytest
+
+      - name: Test (sway helpers)
+        run: make test-sway
+
   go-macos:
     name: Go on macOS (build · test)
     runs-on: macos-latest
@@ -133,3 +139,7 @@ jobs:
           SHELLCHECK_OPTS: -x --source-path=SCRIPTDIR
         with:
           scandir: scripts
+
+      # config/sway also holds Python, so its shell scripts are found by shebang.
+      - name: ShellCheck (sway)
+        run: grep -rlE '^#!.*\b(ba)?sh\b' config/sway | xargs shellcheck -x

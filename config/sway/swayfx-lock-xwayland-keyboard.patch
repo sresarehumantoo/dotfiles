@@ -1,0 +1,22 @@
+sway commit be97558086d513a11aa9561a7f3370e08ab92b9b
+input/seat: take the keyboard from unmanaged X11 windows on lock
+
+diff --git a/sway/input/seat.c b/sway/input/seat.c
+index 0434d637..6c1a65cf 100644
+--- a/sway/input/seat.c
++++ b/sway/input/seat.c
+@@ -1352,6 +1352,14 @@ void seat_unfocus_unless_client(struct sway_seat *seat, struct wl_client *client
+ 					now.tv_nsec / 1000, point->touch_id);
+ 		}
+ 	}
++	// An unmanaged Xwayland surface can have keyboard focus without being
++	// the focused node
++	struct wlr_surface *keyboard_focus =
++		seat->wlr_seat->keyboard_state.focused_surface;
++	if (keyboard_focus &&
++			wl_resource_get_client(keyboard_focus->resource) != client) {
++		seat_set_focus_surface(seat, NULL, false);
++	}
+ }
+ 
+ struct sway_node *seat_get_focus_inactive(struct sway_seat *seat,

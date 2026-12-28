@@ -3,7 +3,7 @@
 The `sway` module links a complete [sway](https://swaywm.org/) Wayland desktop:
 the compositor config, a [waybar](https://github.com/Alexays/Waybar) status bar,
 [swaync](https://github.com/ErikReider/SwayNotificationCenter) notifications, and
-four helper scripts.
+its helper scripts.
 
 **During `install all`, the whole module no-ops when `sway` is not on `PATH`**,
 including `Status()`, which reports nothing rather than "missing". Installing on
@@ -26,40 +26,52 @@ button that no-ops. So the dependency set is declared as data in
 
 | Group | Packages | What breaks without it |
 |---|---|---|
-| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients |
+| Compositor / session | `sway` `swaybg` `swayidle` `swaylock` `swaynag` `xwayland` `autotiling` `mate-polkit` | wallpaper, idle-lock chain, `$lock`, the exit prompt, X11 clients, automatic split direction, GUI password prompts |
 | Launcher / backlight | `fuzzel` `brightnessctl` | `$mod+d`; brightness keys when swayosd is absent |
-| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` | the bar; the panel and bell; the documented fallback daemon |
+| Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` `poweralertd` | the bar; the panel and bell; the documented fallback daemon; battery and charger notifications |
 | Status-area features | `swayosd` `pavucontrol` `playerctl` `pipewire-pulse` `wireplumber` | the on-screen volume/brightness overlay, the mixer on right-click, the mpris module and media keys |
-| Screenshots | `grim` `slurp` `wl-clipboard` | `Print` / `Shift+Print` and the panel's two capture buttons |
-| Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module (left-click opens `sway-controlcenter`); Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
+| Screenshots | `grim` `slurp` `wl-clipboard` `swappy` `wf-recorder` | `Print` / `Shift+Print` and the panel's two capture buttons; screenshot annotation; screen recording |
+| Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module; Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
 | Calendar | `gir1.2-gtklayershell-0.1` | `sway-calendar` dies on import, and since waybar launches it from a click, the clock just silently does nothing |
 | Python helpers | `python3-gi` | `sway-calendar` and `sway-tray-filter` both die on import. The tray one takes the whole tray with it, so every app that hides itself on close becomes unreachable |
+| Cairo drawing | `python3-gi-cairo` | the wifi signal icons in `sway-controlcenter` are never drawn |
 
 Two deliberate omissions: **no terminal** (`set $term ghostty`, which has its own
 module and is not an apt package on Debian), and **no fonts** (the `fonts` module
 owns `IosevkaTerm`, which every stylesheet here names).
 
+On Arch, `swaynag` is part of `sway`, and `poweralertd` is only in the AUR.
+Neither counts as missing there. The install prints one line about `poweralertd`
+when it is absent.
+
 Presence is checked by probing for each package's **binary on `PATH`**, not by
 asking dpkg. A package query is per-distro and says nothing about a compositor
 built from source or installed to `/opt`, which is this machine's own case
-(`/opt/sway-next/bin`). What the configs require is that the command is
+(`/opt/swayfx/bin`). What the configs require is that the command is
 callable, so that is what gets tested. `dfinstall status` reports any gap after
 the module's link count:
 
 ```
 Installed (18)
-  ✓ sway             21/21  1 package(s) missing: pavucontrol
+  ✓ sway             23/23  1 package(s) missing: pavucontrol
 ```
 
+The same line names any patch missing from a program built into `/usr/local/bin`
+(`localBuilds` in `internal/modules/sway.go`). It looks for each patch's own
+strings and function names in the binary. A stripped build keeps only the
+strings, so a missing patch known by function name goes unreported there.
+
 > [!NOTE]
-> **`gir1.2-gtklayershell-0.1` and `python3-gi` are the entries that are not probed
-> on `PATH`.** They ship a GObject-introspection typelib and a Python package
-> respectively, and no binary, so `exec.LookPath` would report them missing forever
-> and `install sway` would reinstall them on every run. `swayPkgGlobs` in
-> `internal/modules/sway.go` checks for a marker file instead: for the typelib, globbing
-> both Debian's multiarch directory and the plain one; for PyGObject, both Debian's
-> `dist-packages` and everyone else's `site-packages`. Adding another binary-less
-> package means adding a glob there.
+> **`gir1.2-gtklayershell-0.1`, `python3-gi`, `python3-gi-cairo` and `mate-polkit`
+> are the entries that are not probed on `PATH`.** They ship a GObject-introspection
+> typelib, a Python package, a Python extension and an agent in `/usr/libexec`, and
+> no command, so `exec.LookPath` would report them missing forever and `install sway`
+> would reinstall them on every run. `swayPkgGlobs` in `internal/modules/sway.go`
+> checks for a marker file instead: for the typelib, globbing both Debian's multiarch
+> directory and the plain one; for PyGObject and its cairo extension, both Debian's
+> `dist-packages` and everyone else's `site-packages`; for the agent, both Debian's
+> `libexec` and Arch's `lib/mate-polkit`. Adding another binary-less package means
+> adding a glob there.
 
 ## What gets linked
 
@@ -74,6 +86,7 @@ Installed (18)
 | `config/swaync/style.css` | `~/.config/swaync/style.css` |
 | `config/mako/config` | `~/.config/mako/config` |
 | `config/swayosd/style.css` | `~/.config/swayosd/style.css` |
+| `config/sway/sway-autostart` | `~/.local/bin/sway-autostart` |
 | `config/sway/sway-powermenu` | `~/.local/bin/sway-powermenu` |
 | `config/sway/sway-brightness` | `~/.local/bin/sway-brightness` |
 | `config/sway/sway-calendar` | `~/.local/bin/sway-calendar` |
@@ -86,8 +99,9 @@ Installed (18)
 | `config/sway/sway-controlcenter` | `~/.local/bin/sway-controlcenter` |
 | `config/sway/sway-tray-filter` | `~/.local/bin/sway-tray-filter` |
 | `config/sway/sway-bar-click` | `~/.local/bin/sway-bar-click` |
+| `config/sway/sway-network` | `~/.local/bin/sway-network` |
 
-The nine scripts are `chmod 0755` at the **source** before linking, because a
+The scripts are `chmod 0755` at the **source** before linking, because a
 symlink inherits its target's mode.
 
 ⚠ Two GTK destinations **rename**: GTK requires `settings.ini` under a
@@ -97,8 +111,8 @@ keep both readable side by side in `config/gtk/`.
 ⚠ **Not linked, and deliberately so:** `config/sway/swayfx-session` and
 `config/sway/swayfx.desktop`. They install to `/opt/swayfx/bin/` and
 `/usr/share/wayland-sessions/`, which need root and sit outside the dotfiles
-model; the recipe in *SwayFX — the effects build* copies them. Same
-arrangement as the three swayosd/swaync patches.
+model; `scripts/sway/build.sh swayfx` stages them with the build. The patches in
+`config/sway/` are not linked either.
 
 ## Manual steps the module deliberately does not do
 
@@ -181,6 +195,12 @@ swaymsg -t get_outputs | grep -E 'make|model|serial|Output'
 `$mod` is **Mod4 (Super)**. See [Keybindings](keybindings.md) for the full table
 and the reasoning behind the Alt reservation.
 
+`$mod+Escape` enters the `passthrough` mode, which hands this config's keys to
+the focused window, so a remote desktop gets its own Super shortcuts. Media and
+brightness keys stop working in sway too. The bar shows the mode while it is on,
+and the same key leaves it. sway looks up switch bindings in the current mode
+only, so every `mode` block must repeat the lid binding that locks the session.
+
 Notifications and media:
 
 | Key | Action |
@@ -193,6 +213,7 @@ Notifications and media:
 | `XF86Audio{Raise,Lower}Volume` | Volume ±, with the swayosd overlay |
 | `XF86AudioMute` / `XF86AudioMicMute` | Mute sink / source |
 | `XF86MonBrightness{Up,Down}` | Brightness ±, floored; see *Brightness has a floor* |
+| `XF86TouchpadToggle` | Touchpad off / on |
 
 > The **volume** keys are written as `swayosd-client … || <fallback>`, so a
 > machine without swayosd falls back to `wpctl` rather than going silent. The
@@ -224,12 +245,42 @@ without a login shell, so a bare command name in a waybar `on-click` or a sway
 **Autostart must reload in place, never kill-and-respawn.** Sway forks `exec`
 lines asynchronously, so the common `exec_always pkill -x waybar` +
 `exec_always waybar` pair races itself and kills the instance it just started.
-The working shape is *reload the running instance, and only spawn one if the
-reload could not reach it*:
+The working shape is *reload the running instance, and only start one if none is
+running*, which for waybar is `systemctl --user reload-or-restart waybar.service`.
 
-```
-exec_always pkill -SIGUSR2 -x waybar || waybar
-```
+**A user unit does not see the compositor's environment until it is imported**,
+and separate `exec` lines have no order. So `sway-autostart` does everything that
+needs an order, at login and on every reload:
+
+1. Start swayidle, in the background (below).
+2. Import the environment, for systemd and for D-Bus activation.
+3. Stop the portals an earlier session left behind, so that waybar's first query
+   does not wait on one. One that ignores this is killed after 3 seconds. While a
+   portal belongs to a session that is still up, none is stopped, so a reload
+   does not cut off a screen share.
+4. `reset-failed` and start waybar. A compositor crash leaves it at its start
+   limit, and systemd would refuse to start it in the next session.
+
+The config can be newer than the links in `~/.local/bin`, so it also looks for the
+script next to the file that `~/.config/sway/config` points to.
+
+**swayidle is what locks the session**, on idle, before sleep, and on
+`loginctl lock-session`. It runs with `-w`, so it handles nothing else while one
+of its commands is running: keep them short, or put the slow part in the
+background.
+
+swayidle exits with status 0 when it loses D-Bus as well as at logout, so
+`sway-autostart` starts it again for as long as the kernel lists the compositor's
+IPC socket in `/proc/net/unix`. A frozen compositor is still listed, a crashed one
+is not. A lock on `$SWAYSOCK.idle` keeps it to one per session. It is not a systemd
+unit because all sessions of a user share one manager and one environment there,
+and a second sway, nested or on another VT, needs a swayidle of its own. waybar
+does have that limit: a second session takes over the imported environment, and
+the bar stays with the first.
+
+**`poweralertd`** gives the low battery warning, on machines that have it. It is
+started only if it is not already running, because it survives a logout. Its
+Debian package also has a user unit of its own; see *Notifications*.
 
 ## The bar shows almost no numbers, on purpose
 
@@ -245,44 +296,42 @@ re-adding percentages, note what each removal bought:
 - **Volume is icon-only.** Same reasoning; the glyph still carries muted-or-not,
   which is the part you read at a glance.
 - **Network is icon-only.** The glyph is a signal-strength ramp; SSID, address
-  and dBm are one hover away, and the picker is one **middle**-click away (see
-  *The wifi picker*). Two modules share the job: waybar's `network`, pinned to
+  and dBm are one hover away, and the picker is one click away (see
+  *The control center*). Two modules share the job: waybar's `network`, pinned to
   `wl*`, draws wifi and hides otherwise, and `custom/network`
   (`sway-network`, sysfs and `ip` only) draws a wired link and the offline
   glyph whenever wifi has no carrier. A wired machine with no wifi adapter, or
   a docked laptop with wifi off, shows the ethernet glyph whether
   NetworkManager or systemd-networkd manages the link.
-- **Battery keeps its percentage**, and the clock keeps the date. These are read
-  at rest rather than adjusted, so a number earns its place.
+- **Battery is icon-only** too. The percentage is in the tooltip and in the
+  swaync panel; see *The battery lives in two places*.
+- **The clock keeps the date**, which is read at rest rather than adjusted.
 
 Color is reserved to *mean* something: yellow and red are left free for warning
 and critical states, and nothing at rest competes with them: the focused
 workspace and the hover ring are a dark pigment plus a lit edge rather than a
-hue (see *Selection and hover*), and the clock is plain `@text`. An earlier scheme gave every module its own hue, and a red
-battery warning had to compete with five other colors.
+hue (see *The glass tint*), and the clock is plain `@text`.
 
 Modules that hide themselves entirely when idle: `privacy` (mic/camera/
-screenshare), `mpris`, `network#vpn`, and `tray`. An indicator that is always lit
-is one you stop seeing.
+screenshare), `mpris`, `network#vpn`, `bluetooth` and `tray`. An indicator that is
+always lit is one you stop seeing.
 
 ## The tray, and the broker that makes it possible
 
-For a long time this bar had **no tray at all**, and the write-up in
-`config/waybar/config` defended that as a taste decision. It was not: it was one
-unfilterable icon, and the cost was much larger than the icon.
+The bar draws its tray through a small broker, `sway-tray-filter`, because one
+icon has to be kept out of it.
 
-### What the missing tray actually cost
+### Why a tray is needed
 
 An app that hides itself on close is **stranded** without a tray. Measured on
 Discord: its close button (`swaymsg '[app_id="discord"] kill'`, which is what the
 titlebar X sends) leaves **zero windows and a live process**. sway cannot help:
-the client unmapped its own toplevel, so there is nothing left in the tree for
-any `swaymsg` criteria to address, and no scratchpad trick reaches it. Calling
-`Activate` on its `StatusNotifierItem` (exactly what a tray left-click does)
-brought the window straight back. So the tray is not decoration here; it is the
-**entire recovery path** for Discord, Steam and KeePassXC.
+the client unmapped its own toplevel, so no `swaymsg` criteria can address it.
+Calling `Activate` on its `StatusNotifierItem`, which is what a tray left-click
+does, brought the window straight back. The tray is the only way back for
+Discord, Steam and KeePassXC.
 
-### Why the icon could not just be filtered
+### Why one icon has to go
 
 `nm-applet` publishes an item that is always `Active`:
 
@@ -290,31 +339,26 @@ brought the window straight back. So the tray is not decoration here; it is the
 Id 'nm-applet'   Status 'Active'   Category 'SystemServices'   IconName 'nm-signal-75'
 ```
 
-and it does so with `--indicator` dropped **and** with
-`gsettings set org.gnome.nm-applet show-applet false`; both retested 2026-08-12,
-neither suppresses it. It also cannot simply be stopped: nm-applet is
-NetworkManager's **secret agent** on this box, the thing that prompts for a wifi
-password on a new network, and it does that over D-Bus whether or not an icon is
-on screen. And waybar cannot drop it either: `man waybar-tray` (0.12.0) lists
-only `icon-size`, `spacing`, `show-passive-items`, `reverse-direction`, `expand`
-and `on-update`. The `ignore-list` people remember belongs to `wlr/taskbar`.
-`show-passive-items` is no help against an item that is `Active`.
+It repeats what the `network` module already shows, and it keeps the
+self-hiding pill open for good. Neither dropping `--indicator` nor
+`gsettings set org.gnome.nm-applet show-applet false` suppresses it (retested
+2026-08-12). The process has to keep running, because it is NetworkManager's
+**secret agent** here: it prompts for a wifi password on a new network, with or
+without an icon.
 
-Which left it duplicating the `network` module's own essid + strength readout,
-permanently, in a bar that had every other number deliberately removed.
+waybar 0.12.0, which trixie ships, cannot drop an item, and `show-passive-items`
+does not help against one that is `Active`. **waybar 0.16.0 can**: its tray has an
+`ignore-list` that matches on bus name, category, icon name, id or title. The
+script predates that. It works with either version, and the watcher it owns
+survives a restart of the bar.
 
 ### `sway-tray-filter`: own the watcher, not the bar
 
 The tray protocol has three roles: **items** (apps), a **host** (waybar, which
 draws them) and a **watcher**, a single session-wide broker owning the bus name
 `org.kde.StatusNotifierWatcher`. `config/sway/sway-tray-filter` is that watcher,
-minus nm-applet. waybar is stock.
-
-> [!IMPORTANT]
-> **waybar does not insist on being the watcher, and this was measured, not
-> assumed.** With the script holding the name, waybar came up and registered
-> against it as a plain host (`RegisterStatusNotifierHost` → `/StatusNotifierHost/0`)
-> and drew whatever list it was handed.
+minus nm-applet. waybar does not insist on being the watcher: with the script
+holding the name, it registered as a plain host and drew the list it was handed.
 
 **The name flags are load-bearing.** sway forks its `exec` lines asynchronously,
 so there is no way to make the script reach the bus before waybar. That race is
@@ -328,8 +372,7 @@ back at any point and waybar re-syncs from the new owner.
 > restarted waybar take the name back and silently restore nm-applet's icon. Not
 > requesting it also makes a second copy harmless: the bus puts it `IN_QUEUE`, it
 > sees it is not the owner and exits 0, which is what makes `exec_always` safe
-> with no pidfile, the same outcome as the pidfile guards in `sway-calendar` and
-> `sway-workspaces`, for free. The failure mode is deliberately soft: if the
+> with no pidfile. The failure is soft: if the
 > process dies, waybar's own queued request makes it owner again and the tray
 > comes back **unfiltered** rather than not at all.
 
@@ -360,8 +403,7 @@ busctl --user get-property org.kde.StatusNotifierWatcher \
 ```
 
 `--ignore ID` (repeatable) replaces the default list, which is just `nm-applet`.
-`blueman-applet` registers no item at all (also measured), so it was never in
-the tray and nothing changed for it.
+`blueman-applet` registers no item at all (also measured).
 
 ### Where it sits, and what CSS can and cannot do to it
 
@@ -374,40 +416,24 @@ are aim targets that should not shuffle sideways every time an `mpris` track
 title changes.
 
 > [!WARNING]
-> **Padding goes on the item's *child*, not on the item, and the difference is
-> the whole shape of the hover ring.** waybar wraps each item in a `GtkEventBox`,
-> and an EventBox ignores the CSS box model when it asks for its size: measured,
-> `padding` **and** `min-width` on `#tray > *` move nothing at all (`min-width:
-> 26px` against an 18px logo left the pitch at icon-size + spacing, unchanged).
-> The obvious conclusion (that the box is therefore stuck at the icon's size)
-> is **wrong**: padding on the child inside it (`#tray > * > *`) *is* honored and
-> the EventBox grows with it. That is the only way to get air between the logo
-> and the ring. A non-inset shadow is not an alternative: waybar gives each item
+> **Padding goes on the item's *child*, not on the item.** waybar wraps each item
+> in a `GtkEventBox`, which ignores the CSS box model when it asks for its size:
+> `padding` and `min-width` on `#tray > *` move nothing. Padding on the child
+> (`#tray > * > *`) is honored, and the EventBox grows with it. Without it the
+> hover ring collapses to a narrow tall oval that clips the logo's sides, which
+> looks like a radius problem. A non-inset shadow is no alternative: each item has
 > its own `GdkWindow`, so anything drawn outside the allocation is clipped.
 
-The symptom of getting that wrong is specific and worth recognizing: **the ring
-collapses to a narrow tall oval that clips the logo's sides**, against the
-generous rounded rect every module chip lights. It reads as a radius problem and
-is not one.
-
 Settled geometry, all measured: `icon-size 18` + `padding: 0 7px` on the child
-puts each item at **32px**, one pixel off the status chips' 31, so the two rings
-read as the same object; `spacing: 1` then gives a **33.0px pitch**, matching the
-status cluster's 32.5–33.5 exactly. `#tray` itself takes `padding: 0`, overriding
-the shared chip rule's `0 9px`: once each item carries its own 7px that is pure
-surplus at the ends of the row, and it had pushed the gap between the last module
-chip and the first icon to 39px against everything else's 33 (0 brings it to
-34.0). Radius is **12**, matching the chips; at 9 it read as a tighter, different
-shape beside them.
+puts each item at **32px**, one pixel off the status chips' 31, and `spacing: 1`
+gives a **33.0px pitch**, matching the status cluster's 32.5 to 33.5. `#tray`
+itself takes `padding: 0`, overriding the shared chip rule's `0 9px`, which would
+only add a gap at the ends of the row. The radius is **12**, as on the chips.
 
-Hovering lights a hairline ring and moves nothing: **ring only, no dwell
-bloom**. Now that padding here is live that is a rule rather than a limitation:
-the icons are a row, and growing one would shove its neighbors, which is the
-bar-glitching effect the status chips were rebuilt to avoid (their bloom is
-affordable only because it comes out of a margin they already reserve).
-`needs-attention` gets a red ring borrowing the workspace chips' urgent language;
-`-gtk-icon-effect: highlight` was the old treatment and is far too quiet to
-interrupt, since it brightens a logo that is already bright.
+Hovering lights a hairline ring and moves nothing: the icons are a row, and
+growing one would shove its neighbors. `needs-attention` gets a red ring;
+`-gtk-icon-effect: highlight` is too quiet, since it brightens a logo that is
+already bright.
 
 These are the only widgets in the bar whose artwork is not ours: app-supplied
 logos, usually a raw pixmap rather than a themed icon name (Discord's `IconName`
@@ -422,45 +448,27 @@ wifi, Bluetooth, sound and brightness in one layer-shell panel. Left-click the
 bar's network *or* volume glyph, use `$mod+i`, or press the control center's wifi
 or Bluetooth button.
 
-⚠ **Windows 11 and macOS both settle on TWO surfaces**, not one: a control
-surface carrying the toggles, sliders and device lists, and a notification
-surface. This is the first; swaync is the second. Before this the desktop had
-four overlapping panels, and the third of them, `sway-quickpanel`, is **retired**;
-its volume and brightness sliders duplicated swaync's, and they are a section
-here now. `modules/sway.go`'s `swayLegacyScripts` removes its stale symlink,
-because `Links()` only describes what should exist and would otherwise never
-mention a link that dropped out of the set.
+There are two surfaces, as on Windows 11 and macOS: this one for controls, with
+the toggles, sliders and device lists, and swaync for notifications. It replaced
+`sway-quickpanel`, whose old link `swayLegacyScripts` in `internal/modules/sway.go`
+removes.
 
-It closed three gaps, each of which meant leaving the desktop's own surfaces:
+What it is for:
 
-- **Joining a wifi network** meant `nm-connection-editor`, which is a connection
-  *editor*: it lists saved profiles rather than what is around you, and joining
-  something new takes a dialog and six fields. nm-applet's own menu was not an
-  option either: its icon is filtered out of the tray on purpose (see *The
-  tray*), and the menu hangs off that icon.
-- **Switching audio output** meant pavucontrol. On a docked laptop that is a
-  daily action; this box has four sinks, the speaker and three HDMI/DP outputs.
-- **Volume and brightness** had their own panel.
+- **Joining a wifi network.** `nm-connection-editor` is an *editor*: it lists
+  saved profiles rather than what is around you. nm-applet's menu hangs off the
+  icon that the tray filter hides.
+- **Switching audio output**, which on a docked laptop is a daily action.
+- **Volume and brightness.**
 
-### Left-click, and what moved to make room
+### Which click opens it
 
-Left-click on the network or volume glyph opens this panel; swaync moved to
-**middle**-click on those two modules. `$mod+i` is the keyboard route.
+    network     left -> here   middle -> swaync   right -> nm-connection-editor
+    pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
+    bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
-This reverses an earlier decision, and the reason it reversed is worth keeping.
-The old rule sent every readout to swaync on the grounds that a *predictable*
-destination beats a well-chosen one, and that was right while swaync was the only
-panel there was. Once `sway-controlcenter` could actually drive the radio and the
-sinks, the calculus changed: clicking the speaker and getting a notification list
-is the surprising outcome, not the consistent one. Windows 11 and macOS both
-answer that click with the mini menu, in place.
-
-The rule did not go away, it changed axis; see *One destination*, below.
-
-    network     left -> swaync   middle -> here   right -> nm-connection-editor
-    pulseaudio  left -> swaync   middle -> here   right -> pavucontrol
-
-⚠ **`$mod+n` was already the control center**, which is why the key is `i`.
+`$mod+i` is the keyboard route, because `$mod+n` is swaync. The rule behind the
+clicks is in *One destination*, below.
 
 ### It talks to NetworkManager over D-Bus, not through `nmcli`
 
@@ -489,14 +497,37 @@ access point and every active connection. Measured on this box:
 | `GetManagedObjects`, 103 objects | 16.6 ms (78 ms cold, once) |
 
 The first scales with the **number of access points**, so a cafe with 40 of them
-costs ~110 ms of frozen UI per refresh; the second scales with total object count
-and barely moves. It is also atomic, so the AP list and the active-connection
+costs ~110 ms per refresh; the second scales with total object count and barely
+moves. It is also atomic, so the AP list and the active-connection
 list can never disagree about what is connected.
 
 **Saved profiles are the exception and are cached.** Their settings are not
 properties (each needs its own `GetSettings`, ~65 ms for the 25 profiles here),
-so the map is built once at startup, while the server is hidden and nobody is
-waiting, and rebuilt on `NewConnection` / `ConnectionRemoved`.
+so the map is read at startup, on every open, and on `NewConnection` /
+`ConnectionRemoved`.
+
+### The panel opens before NetworkManager answers
+
+Every read is asynchronous, BlueZ's included. A click maps the panel with the
+last known state and each section is redrawn when its answer arrives. When the
+reads were synchronous, the saved profiles and both snapshots had to finish
+before the first frame, and a daemon that was slow to answer froze the panel for
+as long, up to the 4 s D-Bus timeout per call.
+
+Three rules keep late answers harmless, the first two in `Reader`
+(`panels/backend.py`):
+
+- **One read at a time.** Asking again while one is out repeats it afterwards, so
+  answers cannot overtake each other and a slow daemon still gets drawn.
+- **Flipping a switch, or an action ending, discards the read that is out.** Its
+  answer predates the change: it would flip the switch back for a moment, or draw
+  the network you just joined as not connected.
+- **The scan on opening waits for the first answer**, which names the Wi-Fi device
+  as it is now, and is skipped if the panel has closed by then.
+
+Until a daemon has answered once, its switch is disabled and its lists stay
+hidden, rather than showing a radio that is on as off. If NetworkManager was down
+and comes back while the panel is open, the saved profiles are read again.
 
 ### ⚠ `DeviceType` is the only safe filter, and both obvious alternatives are wrong
 
@@ -531,6 +562,12 @@ keying on the display form would merge two networks that both decode to
 replacement characters and offer one's password to the other. The SSID sent in a
 new profile is likewise the raw octets, not the decoded string re-encoded.
 
+A new profile's `key-mgmt` is `wpa-psk` wherever the access point accepts a WPA2
+key, including one that offers WPA3 beside it: NetworkManager documents `wpa-psk`
+as WPA2 and WPA3, and `sae` as WPA3 only. `sae` is sent only when nothing else is
+offered. An encrypted open network (OWE) has no password but still needs
+`key-mgmt` set, to `owe`.
+
 ⚠ **One row per SSID, strongest BSS wins.** Not cosmetic: a dual-band router
 publishes one AP object per band, so `32Bytes` appears twice here with nothing to
 tell the rows apart, and any mesh shows it once per repeater.
@@ -560,6 +597,9 @@ For the same reason **the open row survives its network dropping out of a scan**
 a weak AP comes and goes between scans, and without that the row you are typing
 into vanishes mid-word.
 
+Hiding the panel is the exception: it clears a typed password and turns the
+reveal toggle back off, since the rows live as long as the server does.
+
 ### One click connects; it does not merely open the row
 
 Expanding first would put a second click in front of the only thing anyone opens
@@ -582,27 +622,17 @@ identity, a method and sometimes a certificate: a form, not a password box.
 
 ### The signal indicator is drawn, not set in a font
 
-⚠ **It started as the bar's font ramp and that was wrong**, which was settled by
-rendering both rather than by argument. The four `md-wifi_strength_*` glyphs are
-one cone with a lens cut out of the top, and the only thing that changes between
-levels is how high the fill reaches inside it. Measured off the real panel, at
-the size it actually draws:
+The four `md-wifi_strength_*` glyphs are one cone whose fill rises, which is hard
+to compare down a list. Measured off the real panel, at the size it draws:
 
 | | level 1 | level 2 | level 3 | adjacent step |
 |---|---|---|---|---|
 | font glyphs | 64 px ink | 75 px | 92 px | **11 / 17 px** |
 | drawn arcs | 16 px ink | 36 px | 66 px | **44 / 82 px** |
 
-Four times the separation, and (the part the numbers understate) the arcs
-change a **countable** feature. Windows 11, macOS and GNOME all draw the *unlit*
-part of the ramp as a dim ghost, so the reader sees four slots and counts how
-many are filled, instead of judging how full one cone is. That is why a pixel
-diff is a poor proxy here: `md-signal_cellular` scores *worst* of the three font
-families on adjacent-step pixels (3 px) while being the easiest of them to read,
-because it is bars.
-
-Growing the glyph was measured and does not help: the step stays ~20-23% of the
-ink at **every** size, because it is a property of the shapes.
+The arcs also change a **countable** feature: the unlit part of the ramp is drawn
+as a dim ghost, so the reader counts filled slots. A larger glyph does not help:
+the step stays at 20 to 23% of the ink at every size.
 
 ⚠ **The bar still uses the font ramp, deliberately.** waybar cannot draw, and the
 two surfaces answer different questions: the bar shows *one* network, where
@@ -666,173 +696,96 @@ get-volume` is 26 ms, and either would be a visible hitch on a panel that is
 also being scrubbed. Both are async, and the sink list is read on open rather
 than on a timer; a dock arriving mid-panel is rare enough to cost a reopen.
 
-### ⚠ The slider interlock, which is what made waybar's sliders unusable
+### ⚠ The slider interlock
 
-waybar's `ASlider::update()` calls `set_value()` on the very widget you are
-holding, with no drag interlock: `backlight/slider` re-asserts on its poll
-interval so the handle is yanked back about once a second, and
-`pulseaudio/slider` is driven by PulseAudio events, so every write your own drag
-causes fires an event that re-sets the handle. `src/ASlider.cpp` is unchanged
-since 2024-02-15 and there is no config lever (upstream #3249, #4089). That is
-why this desktop has never used the in-bar sliders, and `SliderRow._scrubbing`
-is the interlock they lack: an outside update is dropped while the pointer is
-down.
-
-⚠ **A wheel or touchpad scrub emits no button events**, so a press/release-only
-interlock would never engage for it; the scroll handler brackets that case too.
+waybar's own sliders set the value on the very widget you are holding:
+`backlight/slider` on its poll interval, `pulseaudio/slider` on every PulseAudio
+event, including those your own drag causes. There is no option against it
+(upstream #3249, #4089), so the bar has no sliders. `SliderRow._scrubbing` is the
+interlock they lack: an outside update is dropped while the pointer is down.
 
 > [!CAUTION]
-> **A scroll has no release event, so the scroll handler cannot be `_grab`
-> itself, and for a while it was.** `_grab` only ever *sets* `_scrubbing`;
-> `_release` is what clears it, and no button-release ever follows a wheel tick.
-> So a single scroll over the scale latched the interlock True for the life of
-> the panel: GTK went on driving the handle, so the slider moved and looked
-> perfectly healthy, while `update()` returned early on every poll and **the
-> percentage beside it froze at whatever it last read**. It stayed frozen until
-> some unrelated press/release pair happened to clear the flag.
->
-> That is the entire visible symptom of "the percentages aren't adjusting", and
-> it is invisible in a code read, because the broken line
-> (`connect("scroll-event", self._grab)`) is indistinguishable from the working
-> one next to it. `_scroll` now engages the interlock and arms a
-> `SCRUB_SETTLE_MS` (400 ms) timer to end it; `_grab` and `_release` both cancel
-> a pending timer, so a scroll immediately followed by a drag cannot have its
-> timer fire mid-drag and re-open the interlock the press just closed.
->
-> ⚠ **Do not diagnose this from the bar or from `wpctl` alone.** A dead sink
-> produces the same complaint from the other end (see the note below), and the
-> two are easy to confuse because both leave a slider that moves and a number
-> that does not.
+> **A wheel or touchpad scroll has no release event.** `_grab` only sets
+> `_scrubbing` and `_release` clears it, so a scroll handler that is `_grab` itself
+> latches the interlock for the life of the panel: the slider still moves, and the
+> percentage beside it freezes. `_scroll` therefore arms a `SCRUB_SETTLE_MS`
+> (400 ms) timer that ends it, and `_grab` and `_release` cancel a pending timer,
+> so it cannot fire in the middle of a drag.
+
+> [!CAUTION]
+> **The interlock drops `update()`, so `_on_value` has to write the number.** With
+> the label written only by the poll it stands still for the whole drag and then
+> jumps. Both use `_fmt`, so the live text and the polled text cannot differ.
+
+> [!CAUTION]
+> **A muted sink still shows its level.** With the word *Muted* in place of the
+> percentage, dragging the handle on a muted machine moved the sink (measured 0.41
+> to 0.65) and changed nothing on screen. The glyph shows the mute, and
+> `label.levelvalue.muted` dims the number.
 
 > [!NOTE]
-> **"The percentage is not adjusting" has a second, unrelated cause that is not
-> a bug in this panel: no real audio sink.** When WirePlumber has the card on
-> profile `off`, PipeWire substitutes `auto_null`, a sink named *Dummy Output*
-> that **accepts `wpctl set-volume` and silently ignores it**, so the write
-> succeeds, the readback never moves, and the panel faithfully reports a number
-> that cannot change. Seen on this box 2026-09-10: the only sink was *Dummy
-> Output*, and `pw-dump` offered just two profiles, `off` and `pro-audio`, with
-> no analog stereo among them, while `/proc/asound/card0/` listed eight PCM
-> devices and `firmware-sof-signed` was installed, i.e. ALSA was fine the whole
-> time and only WirePlumber's enumeration was wrong.
-> `systemctl --user restart wireplumber` re-probed the card and brought back
-> four real sinks plus the proper HiFi profiles.
->
-> The quick discriminator, before touching any code: run
-> `wpctl status`. If the only sink is *Dummy Output*, the panel is not the
-> problem. Cross-check by moving **brightness** instead: it writes sysfs and is
-> independent of audio, so if the DISPLAY percentage tracks and SOUND does not,
-> the fault is below the panel.
-
-> [!CAUTION]
-> **The interlock suppresses `update()`, so the NUMBER has to be painted from
-> `_on_value`, not left to the poll.** With the label written only in `update()`
-> it was frozen for the entire length of a drag (the interlock blocks it, by
-> design, and the 1s poll is the only other thing that writes it), so the handle
-> moved under the cursor while the percentage sat still and then jumped once you
-> let go. A slider whose number does not move while you drag it reads as a stuck
-> slider, and was reported as one. `_on_value` writes the label directly: that
-> value is the user's own input, not the outside write the interlock exists to
-> keep out. Both rows share `_fmt` so the live text and the polled text cannot
-> drift apart.
-
-> [!CAUTION]
-> **A muted sink still shows its level.** The sound row used to render the word
-> *Muted* in place of the percentage, which meant that on a muted machine the
-> number could never change at all: drag the handle, watch the sink genuinely
-> move (measured 0.41 → 0.65), and read the same word throughout. That is
-> indistinguishable from a broken slider, and it is the second thing behind "the
-> percentages aren't adjusting": the mute state was never the part in doubt.
-> Mute is carried by the glyph, as it is on Windows, macOS and GNOME, and
-> `label.levelvalue.muted` dims the number so the level still reads as inactive.
+> **A percentage that never moves can also mean there is no real sink.** With the
+> card on profile `off`, PipeWire substitutes `auto_null`, named *Dummy Output*,
+> which accepts `wpctl set-volume` and ignores it. Check `wpctl status`. If
+> *Dummy Output* is the only sink while `/proc/asound/card0/` lists PCM devices,
+> `systemctl --user restart wireplumber` probes the card again. Brightness does
+> not depend on audio, so if that number moves, the panel is fine.
 
 Writes stay off the main loop for a measured reason: `wpctl set-volume` forks in
 ~27 ms, and a `GtkScale` emits `value-changed` on every pixel of a drag, so
 calling it synchronously blocked the loop over half the time and the slider
 lagged the cursor by seconds. `AsyncCommand` keeps one process in flight and
-**replaces** any queued request, so a fast drag collapses to the value you
-finished on rather than replaying every value you passed through. Brightness
+**replaces** a queued request of the same kind, so a fast drag collapses to the
+value you finished on rather than replaying every value you passed through.
+Volume, mute and output switching are separate kinds, so a mute clicked right
+after a drag is not dropped, and each `wpctl` runs under `timeout` so one that
+hangs cannot block the rest. Brightness
 writes sysfs directly (~0.1 ms against `brightnessctl`'s ~16 ms fork);
 `brightnessctl` stays the fallback where logind's udev grant is absent.
 
-⚠ **The brightness floor is written in three places**: `FLOOR` in
-`config/sway/sway-brightness`, `BRIGHTNESS_MIN` here, and
-`widget-config.backlight.min` in `config/swaync/config.json`. Change them
-together. A floor rather than 0 because a fully dark panel is indistinguishable
-from the laptop being off, with no on-screen way back.
+The slider stops at the brightness floor; see *Brightness has a floor*.
 
-### It fades in, on the control center's numbers
+### Both panels fade, on swaync's numbers
 
-180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box. None of
-those are new decisions; `config/sway/swaync-cc-fade.patch` already settled them
-for the control center, and two panels on one desktop appearing at different
-speeds reads as one of them being broken. That patch's reasoning carries over
-unchanged: this fires every time the panel opens, and 400 ms of fade on something
-you opened *in order to click* reads as lag rather than polish.
+180 ms, ease-out, via a `Gtk.Revealer` crossfade around the panel box, the same
+numbers as `config/sway/swaync-cc-fade.patch`. The calendar and this panel share
+the code (`LayerPanel` in `panels/layer_shell.py`).
 
 ⚠ **A revealer, not `set_opacity`.** Window opacity is an X11 facility and does
-nothing to a Wayland surface. The revealer also honors `gtk-enable-animations`
-for free, which is the accessibility setting the swaync patch went out of its way
-to respect.
+nothing to a Wayland surface. The revealer also honors `gtk-enable-animations`.
 
 ⚠ **The window stays mapped for the length of the fade-out, so `get_visible()`
 cannot answer "is the panel open?"**: a toggle pressed mid-fade would compute
 "it is open, so close it" and the click would appear to do nothing. `is_open()`
-tests `_closing` as well, and a toggle during a fade-out re-opens. This is the
-same guard the swaync patch carries, for the same reason; it is a borrowed
-lesson, not a new one.
+tests `_closing` as well, and a toggle during a fade-out re-opens.
 
 > [!CAUTION]
-> **Inserting the revealer silently broke click-outside-to-dismiss, and it
-> presented as a slider bug.** `Gtk.Revealer.get_has_window()` is **True** (it
-> owns a `GdkWindow`, unlike the `Gtk.Box` it wraps), so once the panel box sat
-> inside it, `self.panel.get_allocation()` began reporting coordinates relative
-> to the *revealer's* window rather than the toplevel's, while the events
-> reaching `_on_button_press` stayed in the toplevel's. Measured on the live
-> panel: a press arrived at `(1859, 197)` against `panel=(0, 0 380x371)`. The
-> **size was right and the origin was not**, which is exactly why this did not
-> look like a hit-test bug: the panel was plainly at the top right of the
-> screen while its allocation claimed the top left, so every click on it tested
-> as *outside* and dismissed it.
+> **Both sides of the click-outside test must be in one coordinate space.** A
+> `Gtk.Revealer` owns a `GdkWindow`, unlike a `Gtk.Box`, so the panel box inside it
+> reports its allocation relative to the revealer, while the events in
+> `_on_button_press` are relative to the toplevel. Measured: a press at
+> `(1859, 197)` against `panel=(0, 0 380x371)`, so every click on the panel counted
+> as outside and closed it. Buttons and rows consume their own press and went on
+> working, so it looked like a slider bug.
 >
-> It read as "the sliders don't work and clicking them closes the menu" because
-> the widgets that consume their own button press (buttons, rows, the switch)
-> never reach that handler and went on working normally. Only the parts that
-> fall through to the toplevel (the scale's surroundings, the value labels, the
-> panel padding) showed it, and those are concentrated in the sound and
-> brightness rows.
->
-> The fix is `self.panel.translate_coordinates(self, 0, 0)`, which yields the
-> panel's origin in the toplevel's space no matter what sits between them. After
-> it, the same handler logs `panel=(1530, 0 380x510)`, the panel's real
-> position. ⚠ **PyGObject returns a 2-tuple from that call, or `None`**, not the
-> `(ok, x, y)` triple the C out-params suggest; unpacking three raises inside the
-> handler, and a handler that raises returns `None`, i.e. "propagate", so the
-> panel then dismisses on *nothing at all* and looks fixed while being broken in
-> the opposite direction.
->
-> `sway-calendar` does `self.add(root)` with no revealer in between, so its
-> identical-looking hit test is correct and must not be "fixed" to match. The
-> rule is not "use the allocation" or "use translate_coordinates"; it is **both
-> sides of the comparison must be in one coordinate space**, and inserting any
-> windowed widget (a `Gtk.Revealer`, a `Gtk.ScrolledWindow`, a `Gtk.EventBox`)
-> above the panel changes which space its allocation is in.
+> `self.panel.translate_coordinates(self, 0, 0)` gives the origin in the
+> toplevel's space. ⚠ PyGObject returns a 2-tuple or `None` from it, not
+> `(ok, x, y)`. Unpacking three raises inside the handler, and the panel then
+> closes on nothing at all. A `Gtk.ScrolledWindow` or a `Gtk.EventBox` above the
+> panel has the same effect as the revealer.
 
-### The control center's wifi button opens this, not the editor
-
-`config/swaync/config.json`'s buttons-grid had a wifi glyph wired to
-`nm-connection-editor`, so the one button in the control center wearing a wifi
-icon could not join a network. It opens the picker now. The editor is still
-reachable from the picker's own *Settings* footer and from a right-click on the
-bar's network glyph.
+⚠ **The revealer also clips to its own window, which cut off the CSS drop
+shadow.** `SHADOW_MARGIN` keeps enough room inside it: at 48 the edge of the 36px
+blur still showed as a line. At 72 the calendar differs from one without a
+revealer by at most 4 of 255 levels, at the shadow's lower edge.
 
 ### Bluetooth, with the service off by default
 
 `bluetooth.service` is **disabled on this box, on purpose**: the radio stays off
 for battery unless something is using it. So `bluetoothd` is usually not
-running, `org.bluez` is not on the bus, and `blueman-manager` (which cannot start
-the daemon) had nothing to show. The swaync Bluetooth button used to open it;
-both that button and the wifi one now open this panel.
+running, `org.bluez` is not on the bus, and `blueman-manager`, which cannot start
+the daemon, has nothing to show. The wifi and Bluetooth buttons in swaync both
+open this panel for that reason.
 
 The Bluetooth switch controls the **service**, not just the adapter:
 
@@ -844,8 +797,6 @@ The Bluetooth switch controls the **service**, not just the adapter:
 - **Off** sets the adapter's `Powered` to false first, which needs no password
   and is the part that actually saves battery, then calls `StopUnit` (prompts).
   Cancel that prompt and the radio is still off.
-
-A polkit rule granting start/stop silently was considered and turned down.
 
 ⚠ **The panel hides for the password prompt and reopens after it.** Its surface
 covers the whole usable area on the OVERLAY layer (that is what makes a click
@@ -872,12 +823,11 @@ opens `blueman-manager`.
 
 ### ⚠ The bar's tooltip draws over the panel, and that is an accepted trade
 
-Middle-clicking leaves the pointer on the network glyph, so waybar's tooltip
+Clicking leaves the pointer on the network glyph, so waybar's tooltip
 appears, and a GTK tooltip is its own surface, not confined to the bar's height,
 so it lands over the panel's top-right and covers the Wi-Fi switch until the
-pointer moves. This is the same artifact recorded for `custom/notification` in
-*Where it sits, and what CSS can and cannot do to it*, where the fix was
-`"tooltip": false` on the module that opens the panel.
+pointer moves. `custom/notification` has `"tooltip": false` for the same reason;
+see *The corners of the panel*.
 
 It is **deliberately not applied here.** The tooltip is the only hover readout of
 the ESSID, IP, dBm and frequency, and "the bar shows almost no numbers, they are
@@ -887,8 +837,23 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
 
 ### Where the pieces live
 
+- `config/sway/sway-controlcenter` and `config/sway/sway-calendar` only decide
+  whether they are a click or the server. The rest is the `config/sway/panels`
+  package:
+
+  | Module | Holds |
+  |---|---|
+  | `server.py` | the lock, the pidfile and the click; standard library only |
+  | `layer_shell.py` | the surface, fade, dismissal and respawn both panels share |
+  | `backend.py` | NetworkManager, BlueZ, audio and backlight; no GTK |
+  | `controlcenter_ui.py`, `calendar_ui.py` | the two windows |
+
+  Only the two scripts are linked into `~/.local/bin`. Each puts the directory of
+  its *resolved* path on `sys.path`, which is how a linked script finds the
+  package. A packaged install keeps it in a read-only directory with no
+  `__pycache__`; that costs a click a few ms.
 - Resident server, started hidden from `exec_always` in `config/sway/config`.
-  `--server` checks its own pidfile and declines to become a second instance,
+  `--server` takes a lock on its pidfile and declines to become a second instance,
   which is what makes it safe under `swaymsg reload`. ⚠ No `pgrep` guard, for the
   same self-match reason as `sway-calendar`: `pgrep -f sway-controlcenter` matches the
   `sh -c` running the line.
@@ -900,7 +865,7 @@ move toward the panel. If it ever stops being worth it, the fix is one line on
   and is `shadows disable`, for the reason `sway-calendar` is: the surface spans
   the whole usable area (so a click outside can dismiss it), so a compositor
   shadow draws a full-width band under the bar rather than anything around the
-  panel. The rounding and the shadow both come from CSS in the script.
+  panel. The rounding and the shadow both come from CSS in `controlcenter_ui.py`.
 - `SWAY_CC_DEBUG=1` traces the events a screenshot cannot show: a panel
   that hid itself and one that never mapped look identical.
 
@@ -927,16 +892,15 @@ so user `0` is a real `5%`: dim but visibly lit. Both paths implement it:
 | swaync panel slider | yes (`min`) | user scale; see below |
 
 > The floor is written in **three** places: `FLOOR` in `config/sway/sway-brightness`,
-> `BRIGHTNESS_MIN` in `sway-controlcenter`, and `widget-config.backlight.min` in
+> `BRIGHTNESS_MIN` in `config/sway/panels/backend.py`, and `widget-config.backlight.min` in
 > `config/swaync/config.json`. **Change one and you must change all three**, or
 > the keys and the sliders will disagree about where the bottom is.
 
 Two implementation notes worth keeping:
 
 - **The user value is remembered in a state file, never re-derived per press.**
-  This is not an optimization; deriving it caused a real bug where **brightness
-  could not be taken below 91% at all**. The two scales are integer maths and
-  are not mutual inverses, so they have fixed points:
+  The two scales are integer math and are not mutual inverses, so they have fixed
+  points, and a derived value could not be taken below 91%:
 
   ```
   user 90 -> real 91      (5 + round(90 × 95 / 100))
@@ -946,7 +910,7 @@ Two implementation notes worth keeping:
   Pressing "down" at real 91 snapped 91→90, wrote real 91, and read back 91,
   forever, with no error. `$XDG_RUNTIME_DIR/sway-brightness.state` holds
   `<user> <real>`; the recorded real is an integrity check, so if anything else
-  moves the backlight (the quickpanel, a lid event) the stale user value is
+  moves the backlight (the control center, a lid event) the stale user value is
   discarded and re-derived. A corrupt file is ignored.
 
   Steps also snap to the `STEP` grid, and a final guard forces the value to move
@@ -954,12 +918,13 @@ Two implementation notes worth keeping:
   key.
 - **swayosd is not asked to set the brightness**, only to display it.
   `sway-brightness` owns the floor and the user scale; swayosd draws the bar.
-  See *swayosd is a local build* below: trixie's 0.1.0 could not draw a bar at
-  an arbitrary value at all, which is why this used to be a numeric OSD.
+  See *swayosd is a local build* below: trixie's 0.1.0 cannot draw a bar at an
+  arbitrary value.
 - **`STEP` is a function of how fast a press completes, not a taste setting.**
   `repeat_rate 40` fires a press every 25ms while the key is held, and sway
   `exec`s each independently, so a press costing more than 25ms overlaps the
-  next and they race on the state file. Measured, this used to cost **~80ms**:
+  next and they race on the state file. Measured, before and after the reads and
+  the write went straight to sysfs:
 
   | | per press | effect of holding the key |
   |---|---|---|
@@ -970,11 +935,9 @@ Two implementation notes worth keeping:
   | **before** | **~80ms** | ~12 eff. presses/s → 62%/s at STEP 5 |
   | **after** | **19.4ms** | 40 presses/s → 80%/s at STEP 2 |
 
-  The reads and the write now go straight to sysfs (`read` builtin / `printf >`,
-  fork-free, ~0.1ms), mirroring what `sway-controlcenter` does. **Lowering
-  the per-press cost without lowering `STEP` makes the key worse, not better**:
-  at 14ms and STEP 5 a held key crosses the whole range in half a second. The
-  two numbers move together.
+  **Lowering the per-press cost without lowering `STEP` makes the key worse**: at
+  14ms and STEP 5 a held key crosses the whole range in half a second. The two
+  numbers move together.
 - **Do not reintroduce a `--help` capability probe.** Trying the modern call and
   falling back on its exit code is one spawn instead of two, and self-heals
   across an upgrade instead of caching an answer that outlives the binary it
@@ -983,23 +946,18 @@ Two implementation notes worth keeping:
 
 ### swaync's backlight widget gives the floor *and* the false zero, for free
 
-This module briefly shipped without the widget, on the belief that swaync writes
-raw sysfs with no minimum and exposes no `min` option. **That was wrong**:
-`min` is in the 0.11.0 schema and in the shipped Vala:
+`min` is in the 0.11.0 schema and in the Vala source:
 
 ```vala
 int min = int.max (0, get_prop<int> (config, "min"));
 slider.set_range (min, 100);      // src/controlCenter/widgets/backlight/backlight.vala
 ```
 
-The part that isn't obvious is that this buys the *whole* contract, not just a
-clamp. `min` moves the GtkAdjustment's **lower bound**, and GtkScale places its
-handle at `(value − lower) / (upper − lower)`, so the track itself becomes the
-user scale. Hard left is real `5%`, hard right is `100%`, linear between:
-algebraically the same map as `real = 5 + user × 95 / 100`. No fork, no build.
-
-Measured rather than assumed: force the hardware under the floor and screenshot
-the panel:
+This gives the *whole* contract, not just a clamp. `min` moves the GtkAdjustment's
+**lower bound**, and GtkScale places its handle at `(value − lower) / (upper −
+lower)`, so the track itself becomes the user scale. Hard left is real `5%`, hard
+right is `100%`, linear between: algebraically the same map as `real = 5 + user × 95
+/ 100`. To check it, force the hardware under the floor and screenshot the panel:
 
 ```sh
 brightnessctl -q set 3% && swaync-client -op && sleep 1.2 && grim /tmp/t.png
@@ -1013,13 +971,10 @@ The one thing left un-remapped is the **drag tooltip**, which prints the real
 percent (`5..100`). Nothing else shows a number; the widget calls
 `set_draw_value(false)`.
 
-> ⚠ **Do not reach for a newer swaync for that tooltip.** Upstream `main` is
-> identical here apart from the GTK4 port (`append` vs `pack_start`): same
-> `min`, same raw write, same real-percent tooltip. Fixing one tooltip means
-> forking Vala and carrying a build. Verified by diffing the 0.11.0 source
-> (`apt-get source sway-notification-center`) against upstream `main`.
+A newer swaync does not change that tooltip: upstream `main` is identical here
+apart from the GTK4 port.
 
-## ⚠ Five local builds carry patches — read this before upgrading anything
+## ⚠ Local builds carry patches — read this before upgrading anything
 
 Three packages on this box are **local builds installed to `/usr/local/bin`,
 shadowing the Debian package**, and they carry patches that live in this repo.
@@ -1033,9 +988,13 @@ re-applied.
 | `config/sway/swaync-system-stats.patch` | swaync 0.11.0 | the `system-stats` widget (cpu / memory / temperature / **battery**) |
 | `config/sway/swaync-cc-fade.patch` | swaync 0.11.0 | fade in/out for the control center |
 | `config/sway/swaync-cc-per-output.patch` | swaync 0.11.0 | new `layer-shell-cover-other-outputs` option so the panel doesn't spawn click-catcher blank windows on OTHER outputs (keeps waybar on those outputs clickable) |
-| `config/sway/waybar-onclick-output.patch` | waybar 0.12.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/waybar-onclick-output.patch` | waybar 0.16.0 | threads `WAYBAR_OUTPUT_NAME` into `on-click`/`on-scroll`/`on-update` env, so `sway-bar-click` can route a click to the bar's own output |
+| `config/sway/xdg-desktop-portal-luminous-input-only-layout.patch` | xdg-desktop-portal-luminous 0.1.22 | a session that only sends input gets the whole layout, with no monitor picker |
 
-All five were verified to apply cleanly to a pristine upstream tree, and the
+luminous is the exception: it has no Debian package and lives in
+`~/.local/libexec`, started by a systemd user unit that is not in this repo.
+
+All six were verified to apply cleanly to a pristine upstream tree, and the
 three swaync patches touch disjoint files so their order does not matter.
 
 **Where the stock packages still matter:** all three Debian packages stay
@@ -1044,13 +1003,40 @@ service files and the systemd units, and they are the fallback if
 `/usr/local/bin` is ever cleared.
 
 > [!NOTE]
-> **There is a sixth local build, and it is not in this table because it
-> carries no patches:** SwayFX, in `/opt/swayfx`, as an additional GDM session.
-> It is a fork of sway rather than a patched package, so it upgrades on its own
-> schedule and none of the five patches above apply to it. See
-> *SwayFX — the effects build* below.
+> **SwayFX is a fifth local build**, in `/opt/swayfx`, as an additional GDM
+> session. Its two patches are listed in *SwayFX — the effects build* below.
 
 ### Rebuilding
+
+```bash
+scripts/sway/build.sh swaync        # or waybar, xdg-desktop-portal-luminous
+~/projects/sway-migration/staged/swaync-0.11.0/install.sh          # lists what it would replace
+sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
+```
+
+`build.sh` builds a pinned upstream commit in a `debian:trixie` container and
+stages the result; it never installs. It applies every
+`config/sway/<component>-*.patch` and stops if one does not apply. It then looks
+for a string from each patch in the finished binary and stops if one is absent.
+Nothing else would report a missing patch: swaync skips a widget it does not
+know, and a missing fade is easy not to notice. A new patch
+file needs an entry in the component's `markers` list, or the build refuses to
+start compiling.
+
+`BUILDINFO` in the staged directory records the source commit, the sha256 of
+each patch and the version of every package in the build image. `install.sh`
+refuses a tree that differs from `SHA256SUMS` and `SYMLINKS`, including files
+listed in neither. It copies what it replaces to `/var/backups/sway-stack/` and
+prints the command that undoes the install before it changes anything. That
+command also removes the files the install added, and needs root too. For
+luminous run both without `sudo`: it installs into your home directory and backs
+up to `~/.local/state/sway-stack/`.
+
+Restart the program (or log in again) to use the new build. For waybar that is
+`systemctl --user restart waybar.service`: `swaymsg reload` only makes the
+running process read its config again, so the old binary stays.
+
+Not in `build.sh` yet:
 
 ```bash
 # swayosd — Rust + meson, needs sassc + libgtk4-layer-shell-dev
@@ -1059,40 +1045,22 @@ tar xzf v0.3.2.tar.gz && cd SwayOSD-0.3.2
 patch -p1 < <dotfiles>/config/sway/swayosd-fade.patch
 meson setup build --prefix=/usr/local --buildtype=release && ninja -C build
 sudo install -m0755 build/src/swayosd-{server,client} /usr/local/bin/
-
-# swaync — Vala + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y sway-notification-center
-apt-get source sway-notification-center && cd sway-notification-center-0.11.0
-patch -p1 < <dotfiles>/config/sway/swaync-system-stats.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-fade.patch
-patch -p1 < <dotfiles>/config/sway/swaync-cc-per-output.patch
-meson setup build --prefix=/usr/local && ninja -C build
-sudo install -m0755 build/src/swaync{,-client} /usr/local/bin/
-
-# waybar — C++ + meson; `apt build-dep` installs the exact Build-Depends
-sudo apt build-dep -y waybar
-git clone https://github.com/Alexays/Waybar.git && cd Waybar && git checkout 0.12.0
-patch -p1 < <dotfiles>/config/sway/waybar-onclick-output.patch
-meson setup build --buildtype=release -Dexperimental=true && ninja -C build
-sudo install -m0755 build/waybar /usr/local/bin/
 ```
 
 > [!WARNING]
-> **Install to `/usr/local/bin`, never `~/.local/bin`.** sway's PATH is
-> `/opt/sway-next/bin:~/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`
-> (GDM starts sway without a login shell, so `~/.local/bin` is absent). A binary
-> installed there is invisible to every `exec_always` and every keybinding, and
-> the failure is silent. This was hit for real: a `~/.local` swayosd install
-> left a **0.1.0 client talking to a 0.3.2 server**, which exits 0 and draws
-> nothing, so both the volume and brightness OSDs went dead with no error.
+> **Install to `/usr/local/bin`, never `~/.local/bin`.** GDM starts sway without a
+> login shell, so `~/.local/bin` is not on its PATH. A binary installed there is
+> invisible to every `exec_always` and every keybinding, and the failure is
+> silent. With swayosd it left a **0.1.0 client talking to a 0.3.2 server**, which
+> exits 0 and draws nothing.
 > Verify with
 > `env PATH="$(tr '\0' '\n' </proc/$(pgrep -x sway)/environ | grep ^PATH= | cut -d= -f2-)" command -v <binary>`.
 
 ### swayosd is a local build (v0.3.2 vs trixie's 0.1.0)
 
 Trixie ships **0.1.0**, which cannot draw a progress bar at an arbitrary value:
-`--custom-progress` arrived in **0.2.1** and `min_brightness` in **0.3.0**. That
-is why the brightness OSD used to be a bare number. `sway-brightness` calls
+`--custom-progress` arrived in **0.2.1** and `min_brightness` in **0.3.0**.
+`sway-brightness` calls
 `--custom-progress` / `--custom-progress-text` / `--custom-icon`, all of which
 exist in 0.3.2 under exactly those names.
 
@@ -1109,11 +1077,17 @@ differential: unpatched renders **2** distinct opacity levels, patched renders
 
 ### swaync is a local build (0.11.0 + three patches)
 
-**`system-stats`** is the cpu/memory/temperature readout that used to be waybar's
-`group/system` drawer. It exists because swaync 0.11 has no widget that can show
-a *changing* value: `label` takes a static `text` and there is no
-exec-and-refresh anywhere in the widget set. Three things it deliberately gets
-right:
+`dfinstall status` names a patch the installed binary lacks. To look by hand (all
+three should appear, the stock build has none):
+
+```bash
+strings /usr/local/bin/swaync | grep -oE 'system-stats|control_center_cc_fade_value_cb|layer-shell-cover-other-outputs' | sort -u
+```
+
+**`system-stats`** is the cpu, memory, temperature and battery readout. It exists
+because swaync 0.11 has no widget that can show a *changing* value: `label` takes a
+static `text` and there is no exec-and-refresh anywhere in the widget set. Three
+things it deliberately gets right:
 
 - **Polling is bound to `on_cc_visibility_change`**, so a closed panel costs
   nothing. Same contract the backlight widget uses for its sysfs monitor.
@@ -1123,7 +1097,7 @@ right:
   cache, so it reports a machine with a warm cache as nearly full.
 
 It reuses the stable `/sys/devices/platform/coretemp.0/hwmon` path rather than
-`/sys/class/hwmon`, for the reason recorded in `config/waybar/config`.
+`/sys/class/hwmon`, where the numbers depend on the order in which drivers load.
 
 > [!WARNING]
 > **Vala has no `\U` escape** (only `\u`, four hex digits) and every Nerd Font
@@ -1150,148 +1124,130 @@ reads as lag on something you opened to click. Two non-obvious hazards:
 Verified by differential against the stock Debian binary: stock renders **2**
 distinct opacity levels, patched renders **6** in and **5** out.
 
-**Per-output cover-screen** (`layer-shell-cover-other-outputs`) exists because
-`layer-shell-cover-screen: true` was doing *two* things at once. On the panel's
-own output it full-bleeds a transparent ControlCenter surface so a click
-anywhere outside the visible panel dismisses (the intent everyone actually
-wants). On every OTHER output it also spawns a `BlankWindow` layer-shell
-surface (measured on the 3-output dock: `1920x1200 @0,0` on eDP-1 +
-`2560x1440 @0,0` on HDMI-A-1 while the panel rendered only on DVI-I-1), and
-those blanks sit on top of the other outputs' waybars. First tap on any bar
-on a screen that is not the panel's gets eaten to dismiss swaync instead of
-firing the on-click. The waybar patch (`sway-bar-click`, above) never runs
-because its on-click never gets invoked.
+**Per-output cover-screen** (`layer-shell-cover-other-outputs`) splits two things
+that `layer-shell-cover-screen: true` does at once. On the panel's own output it
+stretches a transparent surface over the screen, so that a click outside the panel
+closes it. On every OTHER output it opens a `BlankWindow`, which sits on top of
+that output's waybar: the first click on any bar there closes swaync instead of
+reaching the module, and `sway-bar-click` never runs.
 
-swaync 0.11 has no upstream toggle between "full-bleed on this output only"
-and "full-bleed on every output"; the two are collapsed into
-`layer-shell-cover-screen`, and there is no monitor-selectivity anywhere in
-the source. The patch adds a new `layer-shell-cover-other-outputs` boolean
-(defaults to true = current behavior). When false, `init_blank_windows` skips
-creating the per-monitor blanks entirely; `show_blank_windows` then iterates
-an empty array and is a no-op. The panel's own output is unaffected (its
-full-bleed still comes from `layer-shell-cover-screen`), so click-outside
-still dismisses on the panel's own screen. **Trade-off**: click-outside on
-the OTHER screens no longer dismisses (there is no surface there to click
-into). Escape, the bell button, and interacting on the panel's own screen
-still all dismiss.
+With the new option false (the default is true, as upstream behaves),
+`init_blank_windows` creates no blanks. **Trade-off**: a click on another screen no
+longer closes the panel. Escape, the bell button and a click on the panel's own
+screen still do.
 
 Four files: `src/configModel/configModel.vala` adds the property (default
 true); `src/configSchema.json` declares it; `src/config.json.in` sets the
 default; `src/swayncDaemon/swayncDaemon.vala` gates `init_blank_windows` on
-it. 37 net added lines; verified compiling + applying cleanly to a pristine
-`0.11.0` tree. `layer-shell-cover-other-outputs: false` is set in
-`config/swaync/config.json`; the packaged 0.11.0 binary ignores the unknown
-key, so the config is safe on either build.
+it. `layer-shell-cover-other-outputs: false` is set in
+`config/swaync/config.json`; the packaged binary ignores the unknown key.
 
-### waybar is a local build (0.12.0 + on-click output routing)
+### waybar is a local build (0.16.0 + on-click output routing)
 
-Same upstream release as trixie's `waybar 0.12.0-1`; this build exists to
-close **one gap**: on the packaged binary, a bar module's `on-click` handler
-has no way to know which of the (up to nine, on this dock) bars it fired on.
-`WAYBAR_OUTPUT_NAME` reaches a custom module's `exec` (and has since v0.10.0), but
-`on-click`/`on-scroll`/`on-update` go through a one-argument
-`util::command::forkExec` in `src/AModule.cpp` that does not set it. So a click
-on eDP-1's bar and a click on DVI-I-1's bar produce identical env.
+trixie ships 0.12.0. The build exists to close **one gap**: a bar module's
+`on-click` handler has no way to know which output's bar it fired on. waybar sets
+`WAYBAR_OUTPUT_NAME` for a custom module's `exec`, but not for `on-click`,
+`on-scroll` or `on-update`. So a click on eDP-1's bar and a click on DVI-I-1's bar
+produce identical env.
 
-That gap is what made the calendar and control-center panels open on the
-*focused* output rather than the *clicked* one (measured, and recorded in
-`CLAUDE.md`'s multi-monitor bullets). Hovering a bar moves no focus, even with
-focus_follows_mouse on, so the click could not reach the routing decision. With the env var
-threaded through, `sway-bar-click` reads it, focuses that output, and the
-existing "opens on focused output" behavior does the right thing.
+Without it the panels open on the *focused* output rather than the *clicked* one,
+because hovering a bar moves no focus, even with focus_follows_mouse on. With it,
+`sway-bar-click` focuses the clicked output first.
 
-The patch has four pieces:
+0.15.0 gained a `forkExec` that takes an output name, so the patch no longer
+carries that part. What is left:
 
-- `include/util/command.hpp`: adds a two-argument `forkExec(cmd, output_name)`
-  that `setenv`s `WAYBAR_OUTPUT_NAME` in the child (matching the shape upstream
-  landed later in `c4982ef`, not present until 0.15.0), keeping the one-arg
-  wrapper for callers that pass no name.
-- `include/AModule.hpp`: adds `std::string output_name_;` plus
-  `setOutputName(...)`, so a module can carry the name of the bar it belongs to.
-- `src/AModule.cpp`: the three `forkExec` call sites (`on-update`,
-  `on-click`/`-release`/etc, `on-scroll-*`) all forward `output_name_`.
-- `src/bar.cpp`: after each `factory.makeModule(...)` (and after the `Group`
-  wrapper is constructed for `group/...` entries), calls
-  `module->setOutputName(output->name)`. This is the one place `Bar` actually
-  knows what output it is drawing on.
+- `include/AModule.hpp`, `src/AModule.cpp`: `setBarOutputName()`, and the three
+  `forkExec` calls (`on-update`, clicks, scrolls) pass the stored name.
+- `src/bar.cpp`: `Bar` sets the name on each module it creates, groups included.
+  This is the one place that knows which output it is drawing on.
 
-19 net-added lines, applies cleanly to a pristine 0.12.0 checkout, builds with
-the standard `apt build-dep waybar` set. Verified compiled by grepping
-`WAYBAR_OUTPUT_NAME` out of the built binary.
+`setBarOutputName` is a symbol in the finished binary, which is what
+`build.sh` checks for. `WAYBAR_OUTPUT_NAME` proves nothing: the stock binary
+contains it too.
 
 `config/sway/sway-bar-click` is the userspace half. It reads the env var, does
 `swaymsg focus output "$WAYBAR_OUTPUT_NAME"`, and `exec "$@"`. On an unpatched
 waybar the variable is unset and it reduces to a plain `exec`; the same config
-works either way, the patched build just makes the focus-transfer step actually
-happen. Every panel-opening handler in `config/waybar/config` (calendar, control
-center, swaync toggle/dismiss, powermenu) and every workspace-number click goes
-through it.
+works either way. Every panel-opening handler in `config/waybar/config`
+and every workspace-number click goes through it.
 
-The compositor never sees a stray focus command on the unpatched build, and a
-click that would have opened a panel on the focused output does so as before;
-the shape is graceful in both directions.
+`build.sh` turns `auto_features` off and names every feature it wants. With
+`auto`, a missing `-dev` package drops a module from the binary and the build
+still succeeds.
 
-> [!NOTE]
-> **Why not simply build waybar 0.15.0?** Upstream added its own two-argument
-> `forkExec` there (`c4982ef`, Feb 2026), so the patch would shrink to just the
-> `AModule`/`bar.cpp` half. The reason to stay on 0.12.0 is that it is what
-> trixie ships and what every other layout/CSS/module here has been measured
-> against, and 0.13.0 → 0.15.0 span eight months of behavior changes that are not
-> worth surveying to shave a few lines off a one-time patch. Revisit when
-> trixie's `waybar` version moves.
+### xdg-desktop-portal-luminous is a local build (0.1.22 + input-only layout)
+
+luminous serves RemoteDesktop under sway, which is how a Deskflow client moves
+the pointer and types here. It needs 0.1.22 or later, and one patch for a session
+that sends input and shares no screen:
+
+- Upstream opens the monitor picker whenever there is more than one output. The
+  answer means nothing to such a session, and an unattended client waits on it.
+- Upstream sizes the pointer area to the far edge of the layout and adds the
+  picked output's offset a second time. Absolute motion then lands in the wrong
+  place unless both start at 0,0. The patch uses one region at 0,0 with the
+  size of the whole layout.
+
+> [!IMPORTANT]
+> **0.1.22 asks before every remote session.** The dialog offers "always allow" only
+> to a program with an app id, which a Deskflow started from the host usually lacks,
+> and the unit's `ProtectHome=read-only` would stop luminous from saving that answer
+> anyway. So allow it by hand, in
+> `~/.config/xdg-desktop-portal-luminous/whitelist.json`:
+>
+> ```json
+> {"remote":["","org.deskflow.deskflow"]}
+> ```
+>
+> The empty string stands for every program without an app id, not only Deskflow.
+> luminous reads the file once, at the first permission check, so write it before
+> restarting the portal. Invalid JSON brings the prompt back. A program started
+> from a terminal can still be asked, when the terminal's transient scope gives
+> it another app id.
 
 ## SwayFX — the effects build (blur, rounded corners, animations)
 
-**Status 2026-08-08: built, validated, NOT YET LOGGED INTO.** The one untested
-thing is DisplayLink; see the go/no-go at the end of this section.
+In daily use, with the DisplayLink dock.
 
-This is the sixth local build, and unlike the five above it is not a patch:
-it is a **fork of sway itself**, in its own prefix, offered as a **third GDM
-session**. Plain sway cannot blur or round corners at any setting; that has been
-recorded elsewhere in this file as the only thing that would ever justify a
-fork. SwayFX **0.6** (2026-08-05) is what made it worth doing, because it added
-the other half: `animation_duration_ms` drives open/close, move/resize and
-workspace-change animations. Every 0.5.x write-up you will find says SwayFX has
-no animations; that stopped being true days before this was built.
+Unlike the builds above this is not a patched package: it is a **fork of sway
+itself**, in its own prefix, offered as a **third GDM session**. Plain sway cannot
+blur or round corners at any setting. SwayFX 0.6 also added animations for
+opening, closing, moving, resizing and workspace changes, which write-ups about
+0.5.x say it does not have.
 
 | | |
 |---|---|
 | Prefix | `/opt/swayfx` (self-contained, 30 MB) |
 | Session | `/usr/share/wayland-sessions/swayfx.desktop` → `swayfx-session` |
 | Sources | `config/sway/swayfx-session`, `config/sway/swayfx.desktop` |
-| Prebuilt | `~/projects/sway-migration/swayfx-0.6/` + `install.sh` |
-| Versions | SwayFX 0.6 (sway 1.12.0 base) · wlroots 0.20.1 · scenefx 0.5 |
+| Staged build | `~/projects/sway-migration/staged/swayfx-0.6.2/` + `install.sh` |
+| Versions | SwayFX 0.6.2 + the two commits of #635 (sway 1.12.0 base) · wlroots 0.20.3 · scenefx 0.5 |
 
 **Nothing is replaced.** `/usr/bin/sway` and `/opt/sway-next` are untouched, so
 GDM offers three entries and a bad SwayFX session is one logout from recovery.
-That is the entire reason this was affordable.
 
 > [!IMPORTANT]
 > **Six of trixie's libraries are too old for wlroots 0.20, and all six are
-> built into the prefix rather than upgraded.** `PLAN.md` in the sway-migration
-> repo rejected 0.20.1 in July on the grounds that it "cannot build here",
-> true of a system-dependency build, **false** once wlroots' own `.wrap`
-> fallbacks are used. It also under-counted: the note names two, there are six.
+> built into the prefix rather than upgraded.** They come from wlroots' own
+> `.wrap` fallbacks.
 >
-> | | trixie | wlroots 0.20.1 needs |
+> | | trixie | wlroots 0.20.3 needs |
 > |---|---|---|
 > | libdrm | 2.4.124 | 2.4.129 |
 > | wayland-server | 1.23.1 | 1.24.0 |
 > | wayland-protocols | 1.44 | 1.47 |
-> | libdisplay-info | 0.2.0 | 0.3.0 |
+> | libdisplay-info | 0.2.0 | 0.2.0 (0.3.0 in 0.20.1; still built here) |
 > | pixman | 0.44.0 | 0.46.0 |
 > | libxkbcommon | 1.7.0 | 1.8.0 |
 >
-> Upgrading these system-wide (sid pinning, or a forky dist-upgrade) was
-> considered and rejected: libdrm and libwayland are the floor of the whole
-> graphics stack, and that is a large permanent change to the host in exchange
-> for a session you might log out of. **No apt package is touched.**
+> Do not upgrade them system-wide (sid pinning, or a forky dist-upgrade): libdrm
+> and libwayland are the floor of the whole graphics stack. **No apt package is
+> touched.**
 
 > [!CAUTION]
 > **DO NOT export `LD_LIBRARY_PATH` in `swayfx-session`.** `sway-next-session`
-> does, and copying that line over is the obvious move and a real bug. That
-> prefix holds exactly ONE library, with a soname nothing else on the box links,
-> so leaking it to children is inert; its own comment says so. `/opt/swayfx`
+> can, because its prefix holds one library that nothing else links. `/opt/swayfx`
 > holds **twelve**, six of which collide with system sonames (`libdrm.so.2`,
 > `libwayland-{client,server,cursor,egl}.so.*`, `libxkbcommon.so.0`,
 > `libpixman-1.so.0`). `LD_LIBRARY_PATH` is inherited by everything sway spawns,
@@ -1306,105 +1262,49 @@ That is the entire reason this was affordable.
 ### Rebuilding
 
 ```bash
-# Sources: swayfx 0.6 + scenefx 0.5 tarballs, wlroots 0.20.1 tarball.
-# Copies of all three are kept in ~/projects/sway-migration/swayfx-0.6/.
-tar xf swayfx-0.6.tar.gz && tar xf scenefx-0.5.tar.gz
-cd swayfx-0.6 && patch -p1 < <dotfiles>/config/sway/swayfx-close-anim.patch
-patch -p1 < <dotfiles>/config/sway/swayfx-ws-fade-hotplug.patch
-mkdir -p subprojects
-cp -r ../scenefx-0.5 subprojects/scenefx
-cp -r ../wlroots-0.20.1 subprojects/wlroots
-
-# ⚠ HOIST wlroots' OWN WRAPS TO THE TOP LEVEL. Meson resolves subprojects only
-# from the root subprojects/ dir, so with the wraps left inside
-# subprojects/wlroots/subprojects/ the scenefx subproject fails with
-# "Neither a subproject directory nor a wayland.wrap file was found" and is
-# silently disabled — the visible error is then the misleading
-# "Subproject subprojects/scenefx required but not found".
-cp -n subprojects/wlroots/subprojects/*.wrap subprojects/
-
-# ⚠ LDFLAGS, not a wrapper env var — see the CAUTION above.
-# ⚠ The libdrm vendor helpers must be disabled EXPLICITLY. wlroots asks for
-#   `auto_features=disabled` on its libdrm fallback and it does not take; the
-#   Intel bufmgr then builds and GCC 14 rejects the kernel header outright
-#   (`error: packed attribute is unnecessary ... [-Werror=packed]`).
-#   `-Dlibdrm:auto_features=...` is NOT a settable option; name each one.
-#   Do not include `install-test-programs` — it is boolean, not a feature, and
-#   one bad option aborts the whole `meson configure` without applying any.
-LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
-meson setup build --prefix=/opt/swayfx \
-  --force-fallback-for=libdrm,wayland,wayland-protocols,libdisplay-info,pixman \
-  $(for o in intel radeon amdgpu nouveau vmwgfx omap exynos tegra vc4 \
-             etnaviv cairo-tests man-pages valgrind; do
-      printf -- "-Dlibdrm:%s=disabled " $o; done)
-
-ninja -C build
-doas ninja -C build install
-doas install -m0755 <dotfiles>/config/sway/swayfx-session /opt/swayfx/bin/
-doas install -m0644 <dotfiles>/config/sway/swayfx.desktop /usr/share/wayland-sessions/
+scripts/sway/build.sh swayfx
+~/projects/sway-migration/staged/swayfx-0.6.2/install.sh           # lists what it would replace
+sudo ~/projects/sway-migration/staged/swayfx-0.6.2/install.sh --apply
 ```
 
-> [!IMPORTANT]
-> **`swayfx-close-anim.patch` is a LOCAL DELTA (2026-11-02).** Stock 0.6 aborts
-> when a window's close animation finishes and the view never had a saved
-> buffer (`view_remove_saved_buffer: Expected a saved buffer`); joining a Zoom
-> call (XWayland popups) took the whole session down. Upstream wlrfx/swayfx
-> #558 is open. `animation_duration_ms 0` does not avoid it: `add_animation`
-> then calls the same completion callback synchronously. The recipe builds
-> with meson's default `debug` buildtype, so `NDEBUG` is unset and every
-> `sway_assert` is fatal.
->
-> **To rebuild only `sway` (the usual case for a patch):** skip the
-> subprojects and link against the prefix's own libraries, so nothing but the
-> patched code changes. The wlroots wraps are unpinned `revision = HEAD` git
-> clones, so a full rebuild would also pull whatever upstream has that day.
->
-> ```bash
-> export PKG_CONFIG_PATH=/opt/swayfx/lib/x86_64-linux-gnu/pkgconfig:/opt/swayfx/share/pkgconfig
-> LDFLAGS="-Wl,-rpath,/opt/swayfx/lib/x86_64-linux-gnu" \
->   meson setup build --prefix=/opt/swayfx --wrap-mode=nofallback
-> ninja -C build && install -m0755 build/sway/sway /opt/swayfx/bin/sway
-> ```
->
-> The pre-patch binary is kept at `/opt/swayfx/bin/sway.orig-0.6`. The
-> prebuilt prefix that `~/projects/sway-migration/swayfx-0.6/install.sh`
-> copies carries the patched `sway` too, so a reinstall keeps the fix.
+Then log out and back in; a running session keeps the old compositor. The
+staged tree includes `swayfx-session` and the GDM entry. `install.sh` replaces
+files one by one, so libraries of an older version stay behind in
+`/opt/swayfx/lib` under their versioned names. Nothing loads them. It also gives
+all of `/opt/swayfx` to root, which an undo keeps.
 
-> [!IMPORTANT]
-> **`swayfx-ws-fade-hotplug.patch` is a second LOCAL DELTA (2026-11-14).** After
-> the DisplayLink dock dropped and came back, everything on the workspace that
-> had been on it drew fully transparent: windows in `get_tree` with
-> `visible: true`, new windows included, but `grim` showed only wallpaper.
-> Moving the workspace to another output did not help. Cause: the workspace
-> switch fade in `arrange_output`. `output->prev_active_workspace` still named a
-> workspace that had moved to another output, so the old output faded it out
-> (`to_alpha = 0`), and the output now showing it had no previous workspace and
-> never faded it back in. Container alpha is multiplied by the workspace's, so
-> nothing on it rendered. The patch only fades out a workspace still on the
-> output, forces the active workspace to `to_alpha = 1`, and clears a destroyed
-> workspace from every output's `prev_active_workspace`. Only reachable with
-> `animation_duration_ms > 0`; setting it to 0 is the workaround on a stock
-> build.
->
-> Reproduced headless rather than on the dock: two `create_output` outputs, a
-> window on workspace 1 of the second, `output HEADLESS-2 unplug`, then a
-> `create_output` that `workspace 1 output HEADLESS-2 HEADLESS-3` restores it to.
-> Stock 0.6 draws 0 window pixels on the new output; patched draws the window.
-> The nested sway's `XDG_RUNTIME_DIR` must be short (`/tmp/...`): a long path
-> overflows the 108-byte socket limit and sway aborts at startup. The binary it
-> replaced is kept at `/opt/swayfx/bin/sway.pre-wsfade`.
+Everything is pinned to a commit in `build.sh`, including the libraries.
+wlroots' own `.wrap` files say `revision = HEAD`, so a build that lets meson
+fetch them gets whatever upstream has that day.
 
-> [!TIP]
-> **Recovering a session hit by it without restarting sway:** move the windows
-> off the broken workspace (`focus output <out>; workspace <new>`, then
-> `[con_id=N] move container to workspace <new>`), switch away so the empty
-> workspace is destroyed, and `rename workspace <new> to <old>`.
+What the recipe has to get right, if you change it:
 
-> [!WARNING]
-> **Never pipe `ninja` into `tail`.** The pipeline's exit status is `tail`'s, so
-> a failed build reports success. This wasted a round here: `ninja` had stopped
-> on the libdrm error and the harness recorded exit 0. Redirect to a log file
-> and check `$?`, then `grep FAILED:` the log.
+- **Subprojects go in the top-level `subprojects/`.** Meson does not look in
+  `subprojects/wlroots/subprojects/`. When a dependency of scenefx is missing,
+  meson disables scenefx and reports `Subproject "subprojects/scenefx" required
+  but not found`; the real reason is a few lines further up.
+- **RUNPATH comes from `LDFLAGS`.** See the CAUTION above.
+- **The libdrm vendor helpers are disabled one by one.** wlroots asks for
+  `auto_features=disabled` on its libdrm fallback and meson ignores it. The
+  Intel one then fails to compile with GCC 14.
+- **`-Werror` is off.** Sources are pinned but trixie's headers are not: an
+  expat security update that deprecated a function broke wayland 1.26.
+- **The build type is `debugoptimized`**, so `sway_assert` still aborts, as it
+  did in the earlier `debug` builds, and a coredump has symbols.
+
+Patches, both from sway itself and not yet in SwayFX:
+
+| Patch | sway commit | What it fixes |
+|---|---|---|
+| `swayfx-lock-layer-focus.patch` | `ca71b4c8` | a panel or launcher opened while the screen is locked took the keyboard |
+| `swayfx-lock-xwayland-keyboard.patch` | `be975580` | an X11 menu kept the keyboard after the screen locked |
+
+This build has two fixes that 0.6 lacked: an abort when a window's close animation
+ended without a saved buffer (`176cdd69`, pull request #635), and a workspace left
+transparent after an output went away and came back (`fe392388`). Checked in a
+container with headless outputs, against stock 0.6, which fails both: an X11 client
+that maps and unmaps a window in a loop, and unplugging an output and creating the
+one its workspace is assigned to.
 
 ### What the fork actually adds
 
@@ -1423,19 +1323,9 @@ rather than taken from the README:
   `blur`, `blur_xray`, `blur_ignore_transparent`, `shadows`, `corner_radius`
   only; the blur *strength* knobs are global.
 
-Layer namespaces on this box, read out of the installed binaries rather than
-guessed: `waybar`, `swaync-control-center`, `swaync-notification-window`,
-`launcher` (fuzzel), `wallpaper` (swaybg; do **not** blur that one), and
-`sway-calendar`, whose `GLib.set_prgname` call already anticipates exactly this.
-swayosd's namespace did not fall out of `strings`; under SwayFX it can simply be
-read live, since `swaymsg -t get_outputs` gains a `layer_shell_surfaces` array
-that plain sway does not have.
-
 ⚠ **Waybar tooltips will not blur.** They are separate GTK surfaces, not part of
 the `waybar` layer, so `layer_effects` cannot reach them (upstream Waybar #3450,
-unanswered). Keep them opaque: a half-transparent unblurred tooltip reads as
-broken in a way a solid one does not. This desktop has already been bitten once
-by tooltips-are-their-own-surface, in `custom/notification`.
+unanswered). Keep them opaque.
 
 ### Turning the effects on: `config/sway/sway-fx`, not the config
 
@@ -1450,10 +1340,8 @@ as measured against `/opt/sway-next`:
 ```
 
 That is a swaynag *"There are errors in your config file"* on every login to the
-fallback session, the recovery path, which is the last place to put a banner.
-An `include` of a glob matching nothing **is** silent (exit 0, no output), so a
-conditional include would work, but nothing populates the directory per-session
-without a wrapper and the bare **Sway** entry has none.
+fallback session. A conditional `include` would work, since a glob that matches
+nothing is silent, but the bare **Sway** entry has no wrapper to fill the directory.
 
 `sway-fx` keys on **`sway_original_version`** in `swaymsg -t get_version` (a
 field plain sway does not emit) and exits 0 having sent nothing. ⚠ Do **not**
@@ -1466,22 +1354,16 @@ the right way to re-apply after editing. Every value also applies live
 (`swaymsg blur_passes 3`), which is how these were chosen.
 
 > [!IMPORTANT]
-> **The blur settings are a function of the wallpaper, not of taste.** Glass
-> renders what is behind it. The strip under the bar on the wallpaper in place
-> 2026-08-08 measures **13/255 mean luminance, 5%**, effectively black, and at
-> `blur_brightness 1.0` the pills were nearly invisible. 1.25 lifts them to a
-> readable frosted gray.
+> **The blur settings depend on the wallpaper.** Glass renders what is behind it.
+> A wallpaper that measured 13/255 mean luminance in the strip under the bar left
+> the pills nearly invisible. Below about 30 the glass has nothing to show.
+> `~/Pictures/wallpapers/README.md` tracks the current wallpaper and the measured
+> strip of each candidate. **After a wallpaper change, judge three values again**:
+> the `@pill` alpha and the `.empty` opacity in `config/waybar/style.css`, and
+> `blur_saturation` here.
 >
-> That is **compensation for a dark backdrop, not the intended look.** Proven by
-> temporarily swapping in a colorful wallpaper: at 1.0 the same settings make
-> each pill tint to the color behind it, which is the whole point of the
-> effect. **If the wallpaper changes, re-judge `blur_brightness`/`blur_saturation`
-> first and expect to drop them.**
->
-> The waybar pill alpha is the coupled half: it went 0.88 → 0.62, because blur
-> is only visible through whatever the alpha leaves transparent. Raising it back
-> towards opaque removes the glass *while still paying the GPU cost for it*.
-> Change both together or neither.
+> Blur is only visible through what the pill alpha leaves transparent. Raising the
+> alpha towards opaque removes the glass while still paying the GPU cost for it.
 
 Two settings deliberately **not** taken: `blur_xray` (it blurs only the
 wallpaper, so a bar over a maximized terminal would blur something it is not in
@@ -1514,17 +1396,11 @@ Isolated by elimination: the halo survives `shadows disable` and
 `corner_radius 0`, and disappears only under `blur disable`.
 
 > [!IMPORTANT]
-> **That diagnosis was incomplete, and the follow-up matters more.** Brightness
-> above 1.0 makes the blur region *lit*, but it does not create it, and on a
-> **detailed** wallpaper the region is visible at 1.0 anyway, as blurred
-> rectangles beside each pill, because blur shows as loss of detail whether or
-> not it is brightened. The original conclusion ("invisible at 1.0") was true
-> only of the near-black wallpaper it was measured on.
->
-> **What creates the region is the pills' own drop shadows.** The compositor
-> blurs every pixel that is not fully transparent, and a soft `0 6px 16px`
-> shadow is ~16 px of barely-transparent pixels ringing the pill. Measured
-> spill into the gap between the workspace and clock pills:
+> **The region itself comes from the pills' own drop shadows.** The compositor
+> blurs every pixel that is not fully transparent, and a soft shadow is a ring of
+> barely transparent pixels. On a detailed wallpaper that shows at 1.0 too, as a
+> loss of detail beside each pill. Measured spill into the gap between the
+> workspace and clock pills:
 >
 > | pill `box-shadow` | spill |
 > |---|---|
@@ -1533,52 +1409,21 @@ Isolated by elimination: the halo survives `shadows disable` and
 > | **`0 1px 2px` only** | **2 / 0 px** |
 > | none at all | 2 / 0 px |
 >
-> The tight shadow costs nothing over having none, so the pill still reads as
-> seated. ⚠ **Never put a soft or wide shadow on a surface the compositor
-> blurs.** Reducing `blur_passes`/`blur_radius` does *not* fix it: even at
-> 1/1 the spill was still 13-21 px, because the region is set by the shadow's
-> extent, not the blur's strength.
+> ⚠ **Never put a soft or wide shadow on a surface the compositor blurs.** Lowering
+> `blur_passes` or `blur_radius` does not help: at 1/1 the spill was still 13 to
+> 21 px, because the shadow sets the extent.
 
-This was briefly set to 1.25 to compensate for a near-black wallpaper. **That
-trade is not available**: it buys pill definition with a visible rectangle.
-Saturation *is* safe to spend: it scales color rather than lifting the region.
-
-> [!NOTE]
-> **The wallpaper was the fix, and it was applied.** The old one measured
-> **13/255** in the strip under the bar, so the glass had nothing to render at
-> `blur_brightness 1.0` and the pills were nearly invisible. It was replaced
-> with an ESA galaxy image measuring well above that, and the pills now
-> genuinely tint to what is behind them.
->
-> ⚠ **Which image is in use is deliberately NOT recorded here**: it changes,
-> and four files hard-coding its name and luminance went stale the first time
-> it did. `~/Pictures/wallpapers/README.md` is the single place that tracks the
-> current choice, the shortlist, and each candidate's measured bar-strip
-> luminance.
->
-> ⚠ **A wallpaper is therefore a functional choice here, not decoration.**
-> `~/Pictures/wallpapers/README.md` carries the candidates with their measured
-> bar-strip luminance and the script's criterion. Anything below ~30 puts the
-> glass back to invisible. Changing it means re-judging three coupled values:
-> the pill `@pill` alpha and `.empty` opacity in `config/waybar/style.css`, and
-> `blur_saturation` here.
+So brightness cannot make up for a dark wallpaper. Saturation can be raised: it
+scales color and does not light the region.
 
 ### The right cluster is two pills, and `.modules-right` paints nothing
 
-⚠ **Reading `config/waybar/config` alone will mislead you here.** Every module
-sets `background-color: transparent`; the pill is painted on the *container*. So
-"merge volume/network/battery into one pill" was already true; the GNOME
-merged-quick-settings look came for free from `.modules-right`.
+Every module sets `background-color: transparent`; a pill is painted on its
+*container*. There are two on the right, because indicators that hide when idle
+would otherwise grow and shrink the pill that holds the permanent icons:
 
-What one pill could not do is separate the two *kinds* of thing in it. Privacy,
-media and the VPN shield hide themselves entirely when idle, so they grew and
-shrank the surface the permanent status icons live on. GNOME keeps its privacy
-indicator apart from the status pill; macOS does the same with its recording dot.
-So the pill moved onto two groups:
-
-- `group/indicators`: privacy · mpris · network#vpn. **Every member must be
-  self-hiding**; an always-visible module in here pins the pill open and
-  collapses the distinction it exists to draw.
+- `group/indicators`: privacy · mpris · network#vpn · bluetooth · tray. **Every
+  member must be self-hiding**; an always-visible module in here pins the pill open.
 - `group/status`: idle_inhibitor · pulseaudio · network · custom/network ·
   battery · custom/notification (hub still last, at the corner).
 
@@ -1604,60 +1449,30 @@ swaymsg -t get_outputs | jq -r '.[].layer_shell_surfaces[]?.namespace'
 ```
 
 `waybar` · `swaync-control-center` · `swaync-notification-window` · `launcher`
-(fuzzel) · `swayosd` · `sway-calendar` · `wallpaper` (swaybg; **never blur
-this**, it is what everything else samples).
-
-This method resolved **swayosd**, which `strings` on the binary could not find,
-and corrected the calendar:
+(fuzzel) · `swayosd` · `sway-calendar` · `sway-controlcenter` · `wallpaper` (swaybg;
+**never blur this**, it is what everything else samples).
 
 > [!WARNING]
-> **prgname does NOT set a layer-shell namespace.** `config/sway/sway-calendar`
-> asserted it did (*"sway derives a layer surface's namespace from prgname
-> too… what any future `layer_effects`-style rule would match"*), and the first
-> rule that actually needed it proved otherwise: the panel reported as the
-> generic `gtk-layer-shell`. GtkLayerShell supplies its own default and never
-> consults prgname. Fixed at source with `GtkLayerShell.set_namespace()`; that
-> call and the rule in `sway-fx` must stay in step, or the calendar silently
-> becomes the one panel with no blur.
+> **prgname does NOT set a layer-shell namespace.** Without
+> `GtkLayerShell.set_namespace()` a panel reports as the generic
+> `gtk-layer-shell`. That call, in `panels/layer_shell.py`, and the rule in
+> `sway-fx` must stay in step, or the rule silently stops matching.
 
-### DisplayLink — RESOLVED, the dock works under SwayFX
+### DisplayLink
 
-> [!NOTE]
-> **This section used to be the project's open go/no-go. It is settled: the dock
-> drives a display under SwayFX 0.6 / wlroots 0.20.1, in daily use.** Measured on
-> a live session 2026-08-29:
->
-> ```
-> card0 driver=i915      card1 driver=evdi      card2 driver=evdi
-> card1-DVI-I-1  status=connected      <- the DisplayLink panel
-> ```
->
-> `swaymsg -t get_outputs` showed three active outputs: `eDP-1` (1920x1200,
-> internal), `HDMI-A-1` (2560x1440, on card0/i915, direct) and **`DVI-I-1`
-> (1920x1080, AOC 27G2G8) on card1, which is `evdi`**, so that one is going
-> through DisplayLink. `evdi` is loaded, `/sys/devices/evdi` exists, and
-> `displaylink-driver` is active.
->
-> ⚠ It was also a **hot-plug**, not a boot-with-dock: an earlier `get_outputs`
-> in the same session listed `eDP-1` alone, so the dock was attached to a
-> running compositor and picked up. That is the stronger result of the two.
->
-> ⚠ **Identify the DisplayLink output by its DRM card's driver, not by its
-> connector name.** `DVI-I-1` looks like an ordinary connector, and `HDMI-A-1`
-> looks like it might be the dock; the driver mapping is what actually settles
-> it. `for c in /sys/class/drm/card*; do basename "$(readlink -f $c/device/driver)"; done`.
+The dock drives a display under SwayFX with wlroots 0.20, hot-plugged into a
+running session (measured 2026-08-29). trixie's wlroots 0.18 aborts on
+it, and 0.19 turned that abort into a fallback, which is why `/opt/sway-next`
+exists. `~/projects/sway-migration/test-displaylink.sh` is the harness, and
+**Sway (0.19 / DisplayLink)** at GDM is the fallback.
 
-Kept for the record, since it explains why `/opt/sway-next` exists: trixie's
-wlroots 0.18 could not drive the dock, 0.19 turned that abort into a fallback,
-and SwayFX 0.6 moves to wlroots **0.20**. The fix is at `backend/drm/backend.c:182`
-in the 0.20.1 source, and the string `falling back to scanning out from primary
-GPU` is in the built `libwlroots-0.20.so`. That was necessary but not sufficient,
-which is why it needed a real docked session to close.
+⚠ **Identify the DisplayLink output by the driver of its DRM card, not by its
+connector name.** `DVI-I-1` looks like an ordinary connector. The card whose driver
+is `evdi` is the dock:
 
-If the dock ever regresses, the fallbacks remain: SwayFX 0.5.3 on the proven
-wlroots 0.19.3 (all the glass, no animations), or picking **Sway (0.19 /
-DisplayLink)** at GDM. `~/projects/sway-migration/test-displaylink.sh` is the
-harness.
+```bash
+for c in /sys/class/drm/card*; do echo "$c $(basename "$(readlink -f $c/device/driver)")"; done
+```
 
 ## Monocle: `$mod+m`, and why it is not `fullscreen`
 
@@ -1702,28 +1517,106 @@ no benefit. Both ends enforce that:
   bindings. Measured: survivor back at `10,172 1900x1138`, `floating: false`,
   focused, state file `{}`.
 
-So closing down to one window and then opening another **tiles normally**:
-monocle is off by then. Press `$mod+m` again to restack. That asymmetry is the
-deliberate choice: the alternative (keeping the mode "armed" while dormant) was
-weighed and rejected as a hidden state you cannot see on screen.
+So closing down to one window and then opening another **tiles normally**. Press
+`$mod+m` again to restack: a mode that stayed armed would be a hidden state you
+cannot see on screen.
 
 > [!CAUTION]
 > **The check runs on every event, not only on `close`.** A window moved to
-> another workspace emits `move`, not `close`; a workspace that shrank while it
-> was not focused is first seen on the `focus` event that brings it back. Both
-> lose windows with no close anywhere in sight, and a `close`-only rule leaves
-> monocle stuck on in both. Verified live for the move case: shown window moved
-> to ws9, ws8's survivor un-floated by itself.
+> another workspace emits `move`, not `close`, and a `close`-only rule leaves
+> monocle stuck on there. Verified live: shown window moved to ws9, ws8's
+> survivor un-floated by itself.
 
 > [!CAUTION]
 > **An empty workspace and an unanswered `swaymsg` must not look the same.**
 > `swaymsg()` here never raises, so a timeout comes back as no tree, and
 > flattened to `[]` that reads exactly like the last window closing, which
-> would tear down a healthy monocle. `windows_for()` returns `None` for "no
+> would tear down a healthy monocle. `windows()` returns `None` for "no
 > answer" and `live_order()` then returns the **recorded** order unchanged;
-> `all_windows_on()` keeps the old flatten-to-`[]`, which is right for the
-> geometry lookups in `show()`/`reconcile()` that only ask "where is this
-> con_id now".
+> `all_windows_on()` flattens it to `[]`, which is right for the geometry
+> lookups in `show()`/`reconcile()` that only ask "where is this con_id now".
+>
+> **No outputs counts as no answer.** Undocking with the panel off leaves sway
+> without an output for a moment, and its tree then lists only its internal
+> `__i3` output and no windows. They all come back with the next output.
+
+### Which windows belong to the stack
+
+Only the windows monocle floated itself, which are the `order` in its state file.
+A window that was already floating, or a dialog that opens later, is not stepped
+to, resized or tiled, and does not count toward the two-window minimum. Neither
+is a sticky window, such as a picture-in-picture one, which follows you between
+workspaces and belongs to none.
+
+A `for_window` rule that matches when the window opens has run by the time the
+daemon looks. One that matches a title set later has not, so the window joins the
+stack first. The daemon therefore checks on `title` events for a stacked window
+that has turned sticky, takes it out and gives it back its own size. A late rule
+that only floats leaves no trace, because the window is floating already, so that
+window stays in the stack.
+
+After every event the daemon compares each monocled workspace with the tree,
+whether or not that workspace has the focus (the event does not say which
+workspace its window is on):
+
+- A **tiled window that appears** joins the stack. On the focused workspace it is
+  floated and shown, as a new client is in dwm. On any other workspace it joins
+  the order but stays tiled under the stack, and the focus stays where it is. It
+  is floated when you step to it, or when you visit the workspace and sway
+  focuses it.
+- A **window that leaves** for another workspace is tiled there.
+- A **stacked window you focus some other way** becomes the shown one, so the
+  next step continues from it.
+
+> [!CAUTION]
+> **Never place a window on a workspace that is not on screen.** `move absolute
+> position` re-homes a floating window onto whichever workspace its output is
+> showing. Measured on sway 1.11: resizing the output while the monocled
+> workspace was hidden moved its shown window onto the visible one.
+> `workspace_rect()` returns `None` for a hidden workspace, and the geometry is
+> corrected on the next visit.
+
+> [!CAUTION]
+> **Do not float an arrival on a workspace without the focus.** `floating enable`
+> raises, and sway does not raise the window it focuses when you switch to a
+> workspace. Measured: the arrival covered the window that had the keyboard.
+
+### A daemon that dies in monocle is cleaned up after
+
+The state file outlives the daemon, so the next one starts by tiling whatever it
+still lists and handing the focus keys back. The file is written before the first
+window is floated and cleared after the last one is tiled and the keys are back, so
+a daemon killed half way leaves a complete record. `restore()` has to move the focus to
+rebuild the row in order, and puts it back where it was at the end, which also
+keeps the shown window focused when you leave with `$mod+m`.
+
+With a daemon that is killed or crashes, the focus keys do nothing until the next
+one starts, and `$mod+m` only helps on the workspace that is in monocle. The
+`exec_always` line therefore runs the daemon in a loop that starts another after a
+second:
+
+- `--server` exits `0`, which ends the loop, on `SIGTERM`, when another daemon
+  holds the lock, and when sway is gone. If only its event stream breaks it exits
+  `1`.
+- A daemon that cannot start at all is tried once a second. The loop asks
+  `swaymsg` for the version after each failure, so it still ends with the session.
+
+Only one daemon runs per sway because it holds an `flock` on `server.lock` in
+`$XDG_RUNTIME_DIR/sway-monocle/<name of the sway socket>/`, next to the state file.
+Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
+second would have no daemon. The directory of a session that ended stays until
+`$XDG_RUNTIME_DIR` goes. sway names its socket after its pid, so in case a name
+comes back, a state file older than the socket is dropped. That has a gap: if the
+clock is set back past the login time and the daemon then crashes, the state is
+dropped, and the windows stay floating. The kernel releases the lock when the
+process ends, however it ends, so the file staying behind means nothing. The pid
+inside is there for a human who wants to stop it.
+
+> [!IMPORTANT]
+> **Leave monocle on every workspace before you update `sway-monocle`**, or log out
+> and in afterwards. After an update and a `swaymsg reload` the windows that an
+> older daemon stacked stay floating, and `$mod+m` cannot recover them. If that has
+> happened, press `$mod+Shift+space` on each window.
 
 ### Every window is floated, not just the one on show
 
@@ -1737,9 +1630,8 @@ nested  [63,[splitv,[64,[splith,[66]]]]]
         ->  [[splith,[[splitv,[[splith,[[splitv, ...]]]]]]]] (wrappers accumulate)
 ```
 
-Anchoring the reinsertion to the window's recorded left neighbor fixes the flat
-case exactly and does **not** fix the nested one, and this box runs
-`autotiling`, so every layout here is nested.
+Anchoring the reinsertion to the window's recorded left neighbor fixes only the
+flat case, and `autotiling` makes every layout here nested.
 
 Monocle therefore floats **all** of the workspace's windows at once, stacked on
 the same rect. The tiling tree is empty for the duration, so cycling is one
@@ -1750,8 +1642,8 @@ columns.
 
 ### The geometry races, and where it had to be applied
 
-Sizing the whole stack up front does not converge. Three increasingly careful
-versions, floating four windows:
+Sizing the whole stack up front does not converge. Three ways to float four
+windows:
 
 ```
 one call per window          1900x1138, 1004x680,  946x565, 1004x680
@@ -1761,7 +1653,7 @@ all placements one message   still two wrong after four retries
 
 Each `floating enable` makes sway re-tile the windows still tiled, and that
 re-tile is evaluated against geometry that is still moving. Only one window is
-visible at a time, so the others' sizes are not observable, so geometry is applied
+visible at a time, so geometry is applied
 **lazily, to the window being shown**, against a settled empty tiling, with a
 bounded read-back check because the very first show still races the float pass.
 Measured after: every cycle step exact at `10,172 1900x1138`, order preserved,
@@ -1769,21 +1661,18 @@ nothing left floating.
 
 #### ⚠ Lazy geometry goes stale when the area moves, and that reads as a bar bug
 
-Lazy is right, but it has one failure mode: if the tiling area changes **while
-monocle is already on**, nothing re-measures until the next `show()`, so the
-window keeps a size that no longer fits. Seen for real: a workspace whose
-windows sat 80px short and 80px low, long after the surface that had reserved
-that space was gone. It presents as *"the bar is pushing windows down"*, and the
-bar is not involved at all: the workspace rect was correct throughout.
+If the tiling area changes **while monocle is already on**, nothing re-measures
+until the next `show()`, so the window keeps a size that no longer fits. It looks
+as if the bar pushed the windows down, while the workspace rect is correct.
 
 `reconcile()` closes it, from two triggers that are **not** interchangeable:
 
 - **An output change** (dock plugged or unplugged, mode changed) does emit an
   IPC event (`output`, always `change: "unspecified"`, which no window or
-  workspace event uses). The server reconciles **every workspace in state** on
-  it, not just the focused one: a dock plug moves the area on every output at
-  once, and a workspace you are not looking at would otherwise keep its stale
-  geometry until you switched to it and cycled.
+  workspace event uses). The server reconciles **every visible workspace in
+  state** on it, not just the focused one: a dock plug moves the area on every
+  output at once. A hidden one is corrected by the `focus` event of its next
+  visit.
 - **A layer surface changing its exclusive zone** (waybar restarting taller, a
   panel appearing) emits **nothing**. There is no event to subscribe to, so
   this case is caught opportunistically on the next event of any kind.
@@ -1799,15 +1688,11 @@ Two properties that keep it safe:
   comes back exact).
 - **One attempt per distinct target.** `reconcile()` runs off events a `place()`
   can itself provoke, so a window that *cannot* reach the area (an XWayland
-  client with size hints, a dialog with a max size, and monocle floats every
-  window on the workspace including those) would otherwise be re-placed on
-  every event forever. A memo keyed by con_id holds the last target asked for
-  and is cleared the moment the rects agree.
-
-Measured, one window event after a 40px zone change: old code `h=1138` against
-an `h=1098` area, forever; new code `1138 -> 1098`, and `1098 -> 1138` when the
-zone went away. The output-event path was confirmed on its own, with no window
-event in play at all.
+  client with size hints, or any window with a maximum size) would otherwise be
+  re-placed on every event forever. A memo keyed by con_id holds the last target asked for
+  and is cleared the moment the rects agree. Every `output` event clears it too: an
+  output that goes and returns can leave the window at its own size with the target
+  unchanged, and nothing may have confirmed the size since the last time.
 
 Two smaller facts worth keeping:
 
@@ -1828,27 +1713,20 @@ the correct window has already been focused, so focus and paint order
 disagree: the right window holds input focus while a different one covers the
 screen. Typing goes where you expect and the screen shows something else.
 
-Reported as "focused the terminal, pressed `$mod+m`, and firefox went monocle".
-The fix is ordering: float `shown` last so it is topmost by construction, before
-any placement or focus is attempted.
+So `shown` is floated last, before any placement or focus.
 
 > [!CAUTION]
-> **A test that asserts focus and geometry cannot see this.** The original suite
-> checked which window was focused and whether its rect filled the tiling area
-> (both were already correct) and never checked which window was on **top**,
-> which is the only thing visible. Assert the stacking order.
-
-> [!CAUTION]
-> **Two terminals do not reproduce it.** The symptom depends on the second
-> window being slower to settle, so it needs a real terminal+browser pair.
+> **A test that asserts focus and geometry cannot see this**, because both were
+> already correct. Assert the stacking order. By hand, two terminals do not
+> reproduce it: it needs a second window that is slower to settle, such as a
+> browser.
 
 Two things that will waste time when checking this by hand:
 
 - **sway sometimes wraps a floated window in a NEW floating container**, so a
-  workspace's `floating_nodes` holds wrapper ids rather than window ids.
-  Comparing those to a window id silently never matches: it reported a
-  correct case as broken. Walk into each floating node for the `pid`-bearing
-  child instead.
+  workspace's `floating_nodes` holds wrapper ids rather than window ids. Comparing
+  those to a window id silently never matches. Walk into each floating node for the
+  `pid`-bearing child instead.
 - **Luminance will not tell a dark terminal from a dark browser.** Measured 38.1
   against 39.8 mean on the two states, i.e. indistinguishable. Identify the
   visible window from the tree, not from a screenshot.
@@ -1857,13 +1735,35 @@ Two things that will waste time when checking this by hand:
 
 sway accepts `bindsym` and `unbindsym` over IPC (both return success), so
 monocle installs its own focus/move bindings when it turns on and removes them
-when it turns off. Monocle costs **nothing** when off: the config's own
-bindings are in force, handled inside sway with no process spawned.
+when it turns off. While it is off the config's own bindings are in force,
+handled inside sway with no process spawned.
+
+A shadow binding does not start a process either. It is a `nop sway-monocle focus
+left`: sway publishes every binding it runs as a `binding` event, and the daemon
+acts on that one. `$mod+m` and the other client commands reach it as `tick`
+events. One process therefore does all the work, so no two steps race. sway
+repeats a held key faster than a step takes, so the daemon handles everything that
+has piled up as one batch and goes straight to the window those presses lead to.
+Handled one by one, the focus keeps moving for more than a second after the key is
+released.
+
+With no daemon running the client does the work itself and installs bindings that
+`exec` it. A daemon told to stop in monocle switches the keys over to those on its
+way out.
 
 ⚠ The shadowed bindings are read from sway, not hardcoded: `swaymsg -t
 get_config` returns the raw config text, and the script shadows exactly the
 `bindsym` lines whose command is `focus <dir>` or `move <dir>`, expanding
 `set $var` first. Rebinding those keys in the config needs no change here.
+
+⚠ They are sent as `mode default bindsym …`. A bare `bindsym` over IPC goes into
+the binding mode that is active, so switching monocle in another mode would leave
+the focus keys there and the shadows in the default one. The one-line form binds
+in the named mode without entering it.
+
+A `swaymsg reload` puts the config's own bindings back while the workspaces stay
+in monocle. sway reports it as a `workspace` event with change `reload`, and the
+daemon installs the shadow bindings again on it.
 
 ### `$mod+t` is the bar-preserving alternative
 
@@ -1877,7 +1777,7 @@ for monocle on this box: measured at workspace level with a nested tree it showe
 
 ## The workspace row is nine custom modules, not `sway/workspaces`
 
-`config/sway/sway-workspaces` + `custom/ws1..ws9`. Added when the row needed a
+`config/sway/sway-workspaces` + `custom/ws1..ws9`, for the
 **traveling highlight**: jumping 9 → 1 sweeps back through 8,7,6…2 before
 landing, without visiting those workspaces.
 
@@ -1888,18 +1788,16 @@ not a missing option. GTK3 cannot fake it either: sliding one highlight across
 sibling widgets needs `transform`, which GTK3 does not have, and a stray
 `transform:` invalidates the **entire** stylesheet.
 
-**Why nine widgets and not one Pango row.** A single `custom/` module rendering
-markup was the smaller build, and it costs both things the row had just been
-tuned for: Pango backgrounds are **rectangles** and cannot be rounded, and one
-module has one `on-click`, so per-workspace clicking goes away.
+**Why nine widgets and not one Pango row.** Pango backgrounds are **rectangles**
+and cannot be rounded, and one module has one `on-click`, so per-workspace clicking
+goes away.
 
 > [!IMPORTANT]
-> **Why a server plus `tail`, and not nine subscribers.** waybar instantiates
-> every module **once per bar**, so on the dock that is 9 × 3 = **27 processes**.
-> Nine independent Python subscribers was the obvious build and would cost
-> ~10 MB each, **~300 MB of RSS for a status bar**. One server holds the single
-> sway subscription and appends each slot's state to its own file; the clients
-> are a bare `tail -F`, ~1 MB each.
+> **Why a server plus `tail`, and not nine subscribers.** waybar instantiates every
+> module **once per bar**, so on the dock that is 9 × 3 = **27 processes**. As
+> Python subscribers of ~10 MB each they would take ~300 MB. One server holds the
+> single sway subscription and appends each slot's state to its own file; the
+> clients are a bare `tail -F`, ~1 MB each.
 >
 > ⚠ **The module `exec` must stay a plain `tail`.** Anything carrying its own
 > interpreter gets multiplied by 27. `-F` (not `-f`) follows by name, so it
@@ -1907,7 +1805,7 @@ module has one `on-click`, so per-workspace clicking goes away.
 > first; `-n1` replays the last line, which is what gives a freshly-started bar
 > its state instead of nine blanks.
 
-Two bugs found by measuring, both of which look correct in the source:
+Two traps, neither of which shows in the source:
 
 > [!WARNING]
 > **Take the jump from the EVENT, not from polled state.** Refreshing from sway
@@ -1928,9 +1826,12 @@ Two bugs found by measuring, both of which look correct in the source:
 Other things that are deliberate: the trail is **weaker than focused and is not
 grown** (giving it the focused chip's padding reflowed the row nine times per
 jump, and the bar visibly convulsed); `MIN_JUMP` means an adjacent switch does
-not animate, so the common case pays no latency; and the server guards itself
-with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches the `sh -c`
-that launches it, the same self-match trap recorded at `exec autotiling`.
+not animate, so the common case pays no latency; a sweep is abandoned as soon as
+another focus change is waiting, so a burst of jumps plays only the last one
+(five quick jumps settle in about 250 ms, down from 1250 ms); and the server
+guards itself with a **pidfile, not `pgrep`**: `pgrep -f sway-workspaces` matches
+the `sh -c` that launches it, the same self-match trap recorded at `exec
+autotiling`.
 
 Verify by capturing frames, since 52 ms/frame is fast enough to sample a 245 ms
 sweep:
@@ -1941,32 +1842,21 @@ mkdir -p /tmp/sweep
 for i in $(seq -w 1 10); do grim -g "0,120 400x52" /tmp/sweep/$i.png; done
 ```
 
-## ⚠ Two bar modules poll, and both defaulted to 60s
+## ⚠ Two bar modules poll, and both default to 60s
 
-`network` and `battery` are **poll-only**, and waybar's default `interval` is
-**60 seconds** for both. Neither failure looks like a stale readout; it looks
-like the bar is broken:
+waybar's default `interval` is **60 seconds** for `network` and `battery`. Both are
+set to 5 here, which costs reading a few small sysfs files. Without it the bar does
+not look stale, it looks broken:
 
-- **network** appeared frozen: everything nl80211-derived (essid, signal
-  strength, the icon ramp) refreshes only on that timer.
-- **battery** took up to a minute to show `format-charging` after the charger
-  went in, and the one moment anyone looks at the battery icon is the moment
-  they plug in.
+- **network**: everything from nl80211 (essid, signal strength, the icon ramp) is
+  read only on that timer.
+- **battery**: waybar 0.12.0 reads it only on that timer, so `format-charging` took
+  up to a minute to appear after the charger went in. waybar 0.16.0 also listens
+  for `power_supply` events from the kernel. The timer still covers a change that
+  sends no event.
 
-Both are now `"interval": 5`. The cost is reading a few small sysfs files.
-
-> [!IMPORTANT]
-> **There is no event-driven alternative for battery, and the binary makes it
-> look like there is.** waybar links `libudev`/`libgudev` and carries the whole
-> `udev_monitor` API, but that monitor belongs to the **backlight** module:
-> `backlight` is the only subsystem string in the binary, and there is no
-> `power_supply` string at all. `waybar-battery(5)` documents exactly one knob,
-> `interval`.
->
-> Nor could it be inotify-driven, which is the other instinct: **the kernel does
-> not emit inotify events for sysfs *attribute* changes**, so watching
-> `/sys/class/power_supply/*/status` can never work. Polling is the only
-> mechanism available.
+inotify is no way out: **the kernel does not emit inotify events when a sysfs
+attribute changes**, so watching `/sys/class/power_supply/*/status` cannot work.
 
 ## Bar geometry is one set: gaps, margins and pill height
 
@@ -1978,7 +1868,7 @@ The alignment is the point, not the individual numbers.
 | bar height | `config/waybar/config` | 40 |
 | bar margin top / bottom | `config/waybar/config` | 6 / 6 |
 | bar margin left / right | `config/waybar/config` | 10 |
-| pill height | `config/waybar/style.css` `min-height` | 32 (+2 border = 34) |
+| pill height | `config/waybar/style.css` `min-height` | 26, a floor for the grouped pills |
 | inner gap | `config/sway/config` | 8 |
 | outer gap | `config/sway/config` | 2 → visible 10 |
 | **top** outer gap | `config/sway/config` | **−8** → visible 0 |
@@ -1987,28 +1877,19 @@ Measured result: every visible gap is **10 px** (window to each screen edge,
 and window to the bar's pill), and a window starts at y=52 whether there is one
 of them or nine.
 
-### The three things that were wrong, none of which the raw numbers showed
+### What each value is for
 
-**The pills were different heights.** Measured 34 / 34 / **28** for left /
-center / right, with the right one also sitting 3 px lower. `.modules-left` and
-`.modules-center` are direct children of the bar so GTK stretches them to the
-full zone; `#status` and `#indicators` are **groups** nested inside
-`.modules-right`, and a group hugs its children instead. Fixed with `min-height`
-on the pill rule, *and* by moving the `margin: 3px 0` inset up to
-`.modules-right`, because it was being applied a second time inside an
-already-positioned container. Fixing only the first took it to 40/40/34.
-
-**Windows did not line up with the bar.** Windows sat at x=12 while the pills
-start at x=10. `gaps outer 2` puts the screen-edge gaps at 10, matching
-`margin-left`.
-
-**The top gap jumped when a second window spawned.** With one window
-`smart_gaps` holds it flush to the exclusive zone, 10 px below the pill; with
-two, the outer gap stacked on top of the bar's own `margin-bottom` and the
-pill's CSS margin (both of which live *inside* the zone), giving 22 px. So it
-visibly moved on spawn. `gaps top -8` cancels the inner gap at that edge only;
-outer gaps are *in addition to* inner, and sway accepts negative values for
-exactly this.
+- **`min-height` on the pill rule.** `.modules-left` and `.modules-center` are
+  direct children of the bar, so GTK stretches them to the full zone. `#status` and
+  `#indicators` are groups inside `.modules-right` and hug their children, so
+  without a floor they come out 6 px shorter. The `margin: 3px 0` inset sits on
+  `.modules-right` for the same reason: on the groups it would apply twice.
+- **`gaps outer 2`** makes the screen-edge gaps 10, so windows line up with the
+  pills, whose `margin-left` is 10.
+- **`gaps top -8`** cancels the inner gap at that edge only. The air there comes
+  from the bar's own `margin-bottom` and the pill's CSS margin, both inside the
+  exclusive zone. Outer gaps are *in addition to* inner, and sway accepts negative
+  values for exactly this.
 
 > [!NOTE]
 > **`margin-bottom` is the only lever that moves where windows start.** The
@@ -2018,47 +1899,20 @@ exactly this.
 
 ### `smart_gaps off`: a lone window is framed like a tiled one
 
-**Reverted to `off` on 2026-08-09, together with `smart_corner_radius disable`.**
-A lone window now gets the same 10px gaps and the same 12px rounded corners as a
-tiled one, so splitting a workspace no longer restyles the window you were
-already looking at. Measured live: one window → `x=10 y=172 w=1900 h=1138`, i.e.
-10px on all four sides, top unchanged at y=52.
+A lone window gets the same 10px gaps and the same 12px rounded corners as a tiled
+one, so splitting a workspace does not restyle the window you were already looking
+at. Measured: one window at `x=10 y=172 w=1900 h=1138`.
 
-This setting has now been written up both ways; treat any earlier revision as
-history, not authority.
-
-**The old "alone = full bleed" trio is dissolved, and only two of it moved.**
-`smart_corner_radius` existed for exactly one reason: a window flush to the
-screen edge cannot have rounded corners without cutting visible notches out of
-the display corners. Nothing is ever flush now, so the reason is gone, and
-re-enabling it alone would just square a window that has room to be round. The
-two must stay in step.
-
-`hide_edge_borders --i3 smart` **stays on and is no longer part of this set.**
-It drops the *border* on a lone window, which is an independent aesthetic call
-(see its own comment in `config/sway/config`); gaps do not re-justify a bright
-`#89b4fa` frame. Verified it still hides the border once gaps exist: the columns
-just outside the lone window read wallpaper, not border.
-
-Verified after the change: no notch at the display corners (nothing is flush),
-and the swaync panel's new 16px corners still measure **0 bright leaks** on all
-four (peaks 76/76/56/94) under this geometry; the lone window's right edge now
-sits at x=1910, the same place the two-window case put it when that rounding was
-measured.
+`smart_corner_radius disable` goes with it. That option squares a window flush to
+the screen edge, where round corners would cut notches out of the display corners.
+With the gaps always on nothing is flush, so change the two together.
+`hide_edge_borders --i3 smart` is not part of the set; see *The window border*.
 
 > [!CAUTION]
-> **The `swaymsg reload` that applied this killed the compositor.** Sway died
-> silently at 23:47:42 (every client lost its Wayland connection at once; no
-> segfault, no assert, no coredump) and GDM started a fresh session ~10s later.
-> The `sway-fx: rejected: layer_effects …` lines in the journal are the
-> *consequence* (`swaymsg` could no longer connect), not the cause.
->
-> The settings themselves are not implicated: the replacement session read this
-> exact config at startup and came up clean and stable. What is suspect is the
-> **reload path** under SwayFX 0.6 on DisplayLink, where a reload also restarts
-> the `exec_always` children (swaybg had just re-run when it died). Unproven:
-> reproducing it costs another session. If you reload often, save your work
-> first.
+> **A `swaymsg reload` once killed the compositor**, under SwayFX 0.6 with
+> DisplayLink: every client lost its connection at once, with no assert and no
+> coredump. The cause is unproven. The settings are not it, because the next session
+> started with them. If you reload often, save your work first.
 
 ## Hover: what each surface does, and what GTK3 makes impossible
 
@@ -2077,32 +1931,16 @@ workspace and status pills do not move a pixel in any hover state, clock pill
 
 ### ⚠ The expand is DWELL-GATED, and the `transition-delay` is the whole mechanism
 
-The chips used to inflate the moment the pointer touched them: a workspace chip
-went 15 → 29px painted, a status chip 23 → 31, each paying for the growth out of
-its own margin so the row did not reflow. Every measurement behind that scheme
-was right and it still looked wrong in use, for a reason no single-chip
-measurement can show: **sweeping the pointer along the row is the ordinary way
-to use it**, and a row of boxes each part-way through its own inflate/deflate
-reads as the bar glitching rather than as a highlight traveling. Landing on one
-chip looked good; passing over nine did not.
-
-CSS cannot tell arriving at a chip from passing over it, which is why the
-obvious fixes (shorter durations, monotonic easings, removing the bounce) only
-ever changed how violent the thrash looked. **A `transition-delay` can tell them
-apart**, because a transition that has not started has nothing to animate back:
-leave inside the delay window and the property never moves at all. So the delay
-goes on `padding`/`margin`/`min-width` and *not* on the ring:
+Sweeping the pointer along the row is the ordinary way to use it, and a row of
+chips each part-way through its own growth reads as the bar glitching. CSS cannot
+tell arriving at a chip from passing over it, but **a `transition-delay` can**: a
+transition that has not started has nothing to animate back. So the delay goes on
+`padding` and `margin` and *not* on the ring:
 
 - **ring**: instant, both directions (120ms in / 150ms out). It is the
   acknowledgement, and delaying it would make the bar feel unresponsive.
-- **size**: 100ms, after a **100ms** delay. It is the reward for stopping, and
-  it is deliberately quicker than the wait in front of it: the dwell is what
-  makes the bloom deliberate, so the bloom itself does not also need to be slow.
-  The shrink on the way out stays at 150ms with no delay; see the asymmetry
-  note below.
-
-The two numbers were walked down from `160ms / 200ms`, each verified against
-both cases that matter: a pass-through must not bloom, a settle must:
+- **size**: 100ms, after a **100ms** delay. The shrink on the way out takes 150ms
+  with no delay.
 
 ```
 gate     brief pass   settled     panning, lit regions (pan speed)
@@ -2111,16 +1949,9 @@ gate     brief pass   settled     panning, lit regions (pan speed)
 100ms    29 × 24      31 × 28     all 29px  at 8ms, 59ms and 109ms/chip
 ```
 
-⚠ **The gate must outlast the pointer's dwell per chip in a normal sweep, and
-that is a property of the hand rather than of the CSS.** The only evidence a
-value is still safe is a measured pan in which every lit region is still the
-resting width, so re-run the sweep before shortening it again, at more than one
-speed. At 100ms there is real margin: a deliberate 109ms/chip pan still bloomed
-nothing, because the pointer has to hold ONE chip for the whole window, not
-merely cross the row slowly.
-
-Pan across the row and nothing changes size anywhere. Settle, and the chip under
-the pointer blooms.
+⚠ **The gate must outlast the pointer's dwell per chip in a normal sweep.** Before
+shortening it, pan across the row at more than one speed and check that every lit
+region still has the resting width.
 
 | workspace state | padding | margin | painted |
 |---|---|---|---|
@@ -2130,45 +1961,27 @@ the pointer blooms.
 
 `padding + margin = 12` throughout, so the allocation is 31 for all nine chips
 in every state and no bloom can move a neighbor. The status cluster does the
-same at allocation 33 (`min-width 13 + padding sum 18 + margin 1` at rest,
-`min-width 15 + margin 0` settled).
+same at allocation 33: `min-width` 13, with a padding sum of 18 and 1px margins at
+rest, and a padding sum of 20 and no margin when settled.
 
 > [!CAUTION]
 > **⚠ TWO PROPERTIES THAT COMPENSATE EACH OTHER MUST CHANGE BY THE SAME AMOUNT
-> PER SIDE, OR THE PILL SHAKES.** The status bloom was first written as
-> `min-width: 13 → 15` against `margin: 1 → 0`: algebraically exact
-> (`13 + 18 + 1 + 1 = 15 + 18 + 0 + 0 = 33`) and wrong in motion. **GTK rounds
-> each animated length to an integer independently**, and those two sweep at
-> different rates (+2 across one box against −1 on each of two margins), so for
-> most of the animation the rounded pair does not cancel and the allocation
-> transiently gains a pixel. Because `.modules-right` is packed at the END of the
-> bar, that pixel moves everything to its left: the cluster visibly shook as the
-> pointer passed through it.
+> PER SIDE, OR THE PILL SHAKES.** GTK rounds each animated length to an integer on
+> its own. With `min-width: 13 → 15` against `margin: 1 → 0` the sums are equal at
+> both ends, but +2 on one box and −1 on each of two margins do not cancel in
+> between. `.modules-right` is packed at the END of the bar, so each stray pixel
+> moves everything to its left: glyph centers measured 1 to 2px off in mid-bloom.
 >
-> Measured, glyph centers in the right cluster while one chip bloomed:
-> ```
-> rest / settled   1711.5  1756.5  1787.0  1821.5
-> mid-bloom        1710.5  1755.5  1786.0  1820.5     (−1)
-> mid-bloom        1709.5  1754.5  1785.0             (−2)
-> ```
-> Chips to the **right** of the hovered one never moved: the tell for a
-> right-aligned container, not a mis-set width.
+> So the pairing is **padding against margin, +1 / −1 per side**: each hover row
+> is its resting row + 1px on each side. Measured at ten sample times and two pan
+> speeds: **drift 0.0px on every chip**.
 >
-> The fix is the pairing the workspace row already used and which measures
-> stable: **padding against margin, +1 / −1 per side.** That does mean the
-> per-glyph splits are duplicated on `:hover`, accepted under one rule: **each
-> hover row is its resting row + 1px on each side**, nothing else, so the sum is
-> 20 and the offset is unchanged. Re-measured at ten sample times across the
-> animation and on two pan speeds: **drift 0.0px on every chip**.
->
-> ⚠ The resting `min-width: 13px` stays as it is, and `(min-width − 7)` must stay
-> **even**: 12 made GTK's integer label centering floor, dropping every glyph
-> half a pixel left.
+> ⚠ Keep `(min-width − 7)` **even**: at 12 GTK's integer label centering floors
+> and drops every glyph half a pixel left.
 
-⚠ **The resting box is no longer invisible.** It is the box the ring traces the
-moment you hover, so a chip whose resting padding differs from its neighbors'
-has a differently-sized oval; the "One box, one oval" discipline now applies to
-the *resting* values, not just the hover ones.
+⚠ **The resting padding is visible too**, because the ring traces that box the
+moment you hover. A chip whose resting padding sum differs from its neighbors' has
+a different oval; see *One box, one oval*.
 
 Measured live, pointer walked in (an absolute warp fires no motion event and
 therefore no `:hover`), grabbed at 50ms and at 2s:
@@ -2182,32 +1995,15 @@ ws1 focused + hovered                           NO CHANGED PIXELS AT ALL
 clock hovered        pill 168 -> 176, no ring, no shadow
 ```
 
-Both blooms are symmetric (+1px each side, +2px each end) and the whole-bar diff
-touches only those columns: hovering `ws5` changes `x 139..169` and nothing
-else in the bar, settled or not. Mid-sweep across all nine chips, the lit
-regions measure **29px**, i.e. the gate holds: no chip in a sweep ever grows.
-
-⚠ The unlit ring is 4px shorter than the old always-expanded one (`31 × 28` →
-`31 × 24`), since that height was the margin the old hover spent unconditionally.
-It is back at 28 once you settle.
+Both blooms are symmetric (+1px each side, +2px each end), and hovering one chip
+changes nothing else in the bar.
 
 > [!CAUTION]
-> **`#id:hover` and `#id.focused` are the same specificity, so hovering the
-> focused workspace was silently REMOVING its fill.** Both are (1 id, 1
-> class-or-pseudo); GTK3 breaks the tie by source order like CSS does, and the
-> generic `:hover` rule is later in the file, so its `background-color:
-> transparent` beat `.focused`'s pigment: the current workspace went to
-> ring-only while the pointer sat on it, i.e. hovering it made it look *less*
-> selected. The same tie took the red gradient and the crust text off
-> `.urgent:hover`, the one chip in the bar whose entire job is to be
-> impossible to miss.
->
-> This was always true; the size change masked it, since something visible
-> happened either way. Removing the size change would have left it as the whole
-> effect. `.focused:hover` and `.urgent:hover` now restate their own fill (1 id
-> + 2, which wins outright) and set no geometry; ⚠ **do not delete them for
-> "setting nothing but what the base state already sets".** Verified: hovering
-> the focused chip now changes zero pixels.
+> **`#id:hover` and `#id.focused` have the same specificity**, and the later rule
+> wins. So the generic `:hover` rule, with its `background-color: transparent`,
+> would take the fill off the focused workspace and the red off `.urgent`.
+> `.focused:hover` and `.urgent:hover` restate their own fill. ⚠ **Do not delete
+> them for "setting nothing but what the base state already sets".**
 
 > [!CAUTION]
 > **Margin must never go negative, and the reason is not layout: the overflow
@@ -2233,24 +2029,16 @@ It is back at 28 once you settle.
 > questions (it is how the padding/margin trade was found), but chip geometry
 > has to be confirmed on the bar.
 
-### ⚠ A duplicate `transition:` further down the file made the expand snap
+### ⚠ One `transition:` per state
 
-The right-hand chips carried a second `transition` declaration, left over from
-a hover underline that had since been deleted. Same specificity, later in the
-file, so it won, and it listed only `background-color` and `box-shadow`,
-silently dropping the `padding` and `margin` entries from the rule above. The
-visible symptom was that the clock's hover expand had no motion in it at all.
-
-Measured offscreen, painted clock width after PRELIGHT:
+A second `transition` further down the file wins over the first at equal
+specificity and drops every property it does not list. With one that named only
+`background-color` and `box-shadow`, the clock snapped instead of growing:
 
 ```
 with the duplicate:   53 -> 67px between t=0 and t=20ms     (one frame; a snap)
 without it:           53 -> 60 -> 64 -> 66 -> 67 over ~320ms
 ```
-
-One state, one rule. This file has now been bitten three times by a later
-duplicate quietly winning: this, the `#custom-notification` padding shorthand,
-and a redundant second workspace `:hover` stub.
 
 ### The "slide" is asymmetric timing, because a ring cannot move between widgets
 
@@ -2262,105 +2050,46 @@ move it with. What is available is timing, and it is enough:
 > as web CSS does. So the base rule governs hover-**out** and the `:hover` rule
 > governs hover-**in**.
 
-The ring is therefore quick to arrive (120ms) and slower to let go (150ms), so
-sweeping the pointer along a row leaves the chip behind still lit as the next
-one lights up, which reads as one outline traveling rather than as several
-fading in and out. Verified offscreen by sampling the rendered ring's alpha over
-time at in=100ms / out=400ms: entering reached full at ~150ms, leaving decayed
-`255 → 191 → 126 → 62 → 0` across ~400ms.
+The ring is therefore quick to arrive (120ms) and slower to let go (150ms), so the
+chip behind is still lit as the next one lights up, and the row reads as one
+outline traveling.
 
-Both halves of the *ring* are pure cross-fades (`box-shadow` and `color`, no
-length), so the sweep case has no easing curve left to get wrong. The bloom is
-the only length still animated on these chips, and it runs on a plain
+The bloom is the only length animated on these chips, and it runs on a plain
 `ease-out`: its target painted box **is** the allocation (31 on the workspaces,
-33 on the status chips), so an overshoot has nowhere to go and would be clipped
-on the right. The overshooting bezier survives only on the clock, which has no
-neighbors and no allocation to clip against.
+33 on the status chips), so an overshoot would be clipped on the right. The
+overshooting bezier is only on the clock, which has no neighbors.
 
 > [!CAUTION]
-> **The exit must be monotonic, and its duration is a budget rather than a
-> taste.** This shipped at 300ms using the same overshooting bezier as the
-> arrival, and both were wrong: a bounce on the way *out* makes a departing chip
-> spring past its resting size and settle back, and a long exit lets a fast
-> pointer stack the whole row. The exit duration bounds how many chips a sweep
-> can light, roughly `exit duration / time the pointer spends per chip`.
-> Measured, real rings (≥15px) per frame across an identical sweep:
+> **The exit must be monotonic and short.** A bounce on the way *out* makes a
+> departing chip spring past its resting size, and the duration bounds how many
+> chips a sweep can light. Real rings (≥15px) per frame across an identical sweep:
 > ```
 > 300ms bouncy exit  ->  up to 9 lit, several mid-bounce
 > 150ms ease-out     ->  peak 2
 > ```
-> Shortening further buys nothing: 110ms measured identical on both the sweep
-> and the boundary case below.
+> 110ms measured the same as 150ms.
 
-> [!CAUTION]
-> **An overshooting easing on a SIZE has a hard ceiling, and it is the
-> allocation.** This is why the dwell bloom uses a plain `ease-out`: it lands
-> *on* the allocation, so any overshoot at all is clipped on the right, the
-> same cliff the negative-margin caution describes, reached by a different
-> route. When hover inflated from 15px the peak painted box was `15 + 14 * peak`
-> and the budget was `peak ≤ 1.143`:
-> ```
-> cubic-bezier(0.34, 1.56, 0.64, 1)   peak 1.098  ->  30.4px   fits, but only just
-> cubic-bezier(0.34, 1.25, 0.64, 1)   peak 1.020  ->  29.3px   <- what shipped
-> ```
-> 1.56 was also violent when re-triggered every few milliseconds at a chip
-> boundary, which was the first hint that the *ungated* size change was the
-> problem, not its tuning. The clock's pill growth keeps the 1.25 curve; it is
-> one object with no neighbors and no allocation to clip against.
+### ⚠ A 2px band at every chip boundary belongs to both neighbors
 
-### ⚠ A 2px band at every chip boundary lights both neighbors, and no CSS fixes it
-
-waybar's module event regions overlap by 2px, so a pointer in that band is
-claimed by both chips at once and they trade it back and forth, each
-perpetually mid-animation. Mapped from cold starts (park off the bar, walk in,
-hold 1.3s), `ws2` allocation `46..76` against `ws3` allocation `77..107`:
+waybar's module event regions overlap by 2px, so a pointer in that band is claimed
+by both chips at once. Mapped from cold starts, `ws2` allocation `46..76` against
+`ws3` allocation `77..107`:
 
 ```
-x <= 74     ws2 alone, stable 29px
-x = 75, 76  BOTH lit, both ~26px, oscillating
-x >= 77     ws3 alone, stable 29px
+x <= 74     ws2 alone
+x = 75, 76  both
+x >= 77     ws3 alone
 ```
 
-It is deterministic rather than pointer jitter, and nothing in the stylesheet
-causes it: **the event region is the full allocation regardless of the CSS
-margin**: verified, `x=50` hovers `ws2` cleanly and settles at 29px even though
-its resting painted box is only `54..68`. Transition duration does not touch it
-either (110ms and 150ms exits measured the same spread, 21px on the thrashing
-chip). GTK3 CSS has no hysteresis to add.
-
-What the timing *does* control is how violent the trade looks, which is the
-reason the exit is monotonic and short. Anything claiming to have fixed this
-should be checked against the map above.
-
-⚠ **This paragraph used to dismiss `transition-delay` here ("it would trade the
-boundary case straight back for the sweep case, since it cannot tell a re-entry
-from a pass-through"), and that was wrong twice over.** It does not need to tell
-them apart: a delay makes *both* cases free, because neither holds the hover
-state long enough to start the transition. And it costs the sweep case nothing,
-because the delay is on the size only and the ring is what a sweep is for. That
-one sentence is what kept the dwell gate from being tried for as long as it was.
-
-⚠ **What the band costs is now much smaller.** The `~26px, oscillating` above is
-what two chips trading the pointer looked like while an ungated size was
-attached. Re-measured after the gate, walking the pointer to `x=75` and to
-`x=76` and holding: **one chip lit, stable at 31px, over independent 2s and 3s
-dwells**: no second ring and no oscillation in the captures. Two chips may well
-still be trading the pointer underneath; what reaches the screen no longer says
-so. Re-map it before believing any claim that the band itself is gone.
+It is deterministic, and nothing in the stylesheet causes it: the event region is
+the full allocation, whatever the CSS margin is. The dwell gate hides most of it.
+Holding the pointer at `x=75` and at `x=76` for 2 and 3 seconds showed one chip
+lit, stable at 31px. Without the gate both chips oscillated at about 26px.
 
 The lift under the status chips is a drop shadow, since `translateY` does not
-exist here. ⚠ **The clock does not get one, and that is not an oversight.** A
-non-inset shadow on a chip paints a dark oval just inside its pill. On a chip
-that shares a pill with eight others that reads as picking one of them out, and
-on the chip that *is* the pill it reads as a second pill nested 4px inside the
-first. The clock's inset ring was removed for exactly that (it looked like an
-inner pill, which it was); removing only the ring and keeping the shadow draws
-the same nested shape in shadow instead of in light. Both or neither there. It is safe now in a way it would not have
-been before `window#waybar` was tinted: the compositor's blur region is every
-non-transparent pixel, the whole bar strip is already in it, and the shadow
-falls well inside the strip, measured vertical extent y 12..39 against a pill
-interior of y 12..40. Keep it tight anyway; a wide one would smudge across the
-pill even though it can no longer leak blur.
+exist here. Keep it tight: a wide one would smudge across the pill. The clock has
+neither ring nor shadow: on the chip that *is* the pill, both draw a second pill
+4px inside the first.
 
 > [!WARNING]
 > **`transform` does not exist in GTK3, and a stray `transform:` invalidates
@@ -2381,43 +2110,11 @@ pill even though it can no longer leak blur.
 
 > [!CAUTION]
 > **`background-color: transparent` does NOT remove the theme's hover
-> highlight; `background-image: none` is the one that matters.** The GTK theme
-> paints its prelight with a background *image* gradient, so setting the color
-> transparent removes nothing visible; the chip still lit up by **+27**
-> luminance. `config/swaync/style.css` already recorded this for Adwaita's
-> buttons and it applies to waybar's chips too. This cost several rounds,
-> partly because a red-background test proved our own selector *did* paint the
-> chip, which made "our rule isn't reaching it" look wrong when the real
-> answer was "our rule overrides the wrong property".
+> highlight; `background-image: none` does.** The GTK theme paints its prelight
+> with a background *image* gradient, which still lit the chip by **+27**
+> luminance. The same holds for Adwaita's buttons in swaync.
 
-> [!CAUTION]
-> **`cursor set` and `grim -g` DO share a coordinate space: both are global.**
-> This block used to say the opposite (that the cursor commands take no output
-> offset, so "the bar is at y≈26 for them"), and that is wrong. `sway-input(5)`
-> is explicit: `seat <seat> cursor move|set <x> <y>` wraps "to absolute
-> coordinates (**with respect to the global coordinate space**)". Re-measured
-> 2026-09-19 on the three-output dock by parking the pointer and diffing
-> `grim -c` against `grim`: `cursor set 960 700` put the cursor at layout
-> `(959,699)` on eDP-1, and `cursor set 5000 600` at layout `(5000,599)` on
-> DVI-I-1, which output-relative coordinates cannot even express, since that
-> output is 1920 wide. So capturing the bar and pointing at it use the same
-> numbers, offset included.
->
-> ⚠ **What actually produced the bogus y≈26 reading is almost certainly
-> `mouse_warping output`**, which warps the pointer to the center of an output
-> on every `focus output`. It re-bit this audit: a probe that focused an output
-> before each measurement kept finding the cursor at that output's center and
-> reported it as the result of the `cursor set`. Do not change focus inside a
-> pointer measurement, and re-locate the cursor across **every** output rather
-> than the one you expect it on.
->
-> ⚠ Two real traps remain here. `cursor set` returns `success: true` whatever
-> you pass it, so a bad coordinate presents as "hover is broken" on a module
-> whose `:hover` has worked for months. And per the same man page, **"specifying
-> either value as 0 will not update that coordinate"**: `cursor set 0 700` does
-> not move x to 0, it leaves x alone. `seat -` and `seat seat0` behave
-> identically; that is not the variable. The command is also marked
-> **deprecated** in favor of the virtual-pointer protocol.
+To test any of this, see *Screenshots and the pointer*.
 
 ## The battery lives in two places, on purpose
 
@@ -2427,20 +2124,15 @@ noise in the bar, and the exact value is one predictable click away. It is
 also in the bar's tooltip (capacity · time-to · watts).
 
 > [!IMPORTANT]
-> **The glyph ramp has ELEVEN entries and the count is the whole point.**
-> waybar buckets `format-icons` by percentage at `100/len`. With the five icons
-> that used to be there the buckets were `[0-19][20-39][40-59][60-79][80-100]`,
-> so **everything from 80% up drew the full battery**: at 85% the glyph
-> claimed a full charge. Eleven gives ~9% buckets: 85% lands on `battery_90`,
-> only 91-100% draws full, and 0-9% gets the empty outline. Check codepoints
-> against the installed font's cmap before adding any; all eleven were verified
-> present.
+> **The glyph ramp has ELEVEN entries, and the count matters.** waybar divides
+> the percentage by `100 / count` in integers, so with eight icons or fewer 85%
+> already draws a full battery. With eleven, 85% lands on `battery_90` and only 90
+> to 100% draws full. Check codepoints against the installed font's cmap before adding any. The
+> `charging` list needs the same length, and the fallback list must be named
+> `default`: with any other name no icon is drawn, and no error is shown.
 
 The panel-side readout is part of `config/sway/swaync-system-stats.patch`.
-⚠ **swaync cannot do this natively**: its widget list has no battery, and the
-`label` widget is static text (`update-command` exists in the binary but
-belongs to buttons-grid *toggles*, setting their active state). Extending the
-local patch was the only route, so **a swaync reinstall from the Debian package
+swaync has no battery widget, so **a swaync reinstall from the Debian package
 removes the percentage entirely**; put `{capacity}%` back in the bar's format
 until the patch is rebuilt.
 
@@ -2454,91 +2146,43 @@ same reason. `battery-path` overrides the heuristic.
 the widget from `(pct/10)-1`), so **they must be kept in step**; verified
 agreeing at 40%.
 
-⚠ `interval` is not optional. See *Two bar modules poll* above: battery
-defaulted to 60s, which meant plugging in took up to a minute to show.
+⚠ `interval` is not optional; see *Two bar modules poll* above.
 
 ## The glass tint, and where the accent went
 
-**Four surfaces share one material now**: the bar, the swaync control center,
-`sway-calendar` and the fuzzel launcher. They are all a dark pigment
-(`#11111b`) plus a lit hairline, and **none of them carries an accent hue in a
-resting state**. Before this the panel was on blue-gray `@surface0` tiles, the
-calendar on a flat `#1e1e2e` with a solid `#89b4fa` "today", and fuzzel on
-Catppuccin surfaces with a blue match color: three different materials
-sitting next to each other.
-
-**As of 2026-08-09 they also share one corner radius: 16px.** fuzzel's
-`radius=16` and the waybar pills already had it; `sway-calendar` had *no*
-`border-radius` at all (square body hanging under a rounded clock pill) and the
-swaync panel was deliberately squared to fix a corner artifact that has since
-stopped firing. Both are now 16px, so the family is consistent in pigment, edge
-*and* silhouette.
+**Four surfaces share one material**: the bar, the swaync control center, the
+layer-shell panels and the fuzzel launcher. They are all a dark pigment
+(`#0b0b11`) plus a lit hairline, all have a corner radius of 16px, and **none of
+them carries an accent hue in a resting state**.
 
 > [!CAUTION]
-> **On both panels, rounding AND shadow must come from CSS: the compositor
-> applies both to the layer SURFACE, and neither surface is the size of the panel
-> it draws.** The calendar's spans the whole usable area so click-outside can
-> dismiss it; swaync's is likewise much larger.
+> **On the panels and on swaync's surfaces, rounding AND shadow must come from
+> CSS.** The compositor applies both to the layer SURFACE, and that is larger than
+> the panel drawn in it: the panels span the whole usable area, so that a click
+> outside can close them.
 >
-> `corner_radius` is merely inert: it rounds something invisible (proven by
-> elimination: the swaync panel measured square while its namespace carried
-> `corner_radius 12`).
+> - `corner_radius` in `sway-fx` rounds something invisible there.
+> - `shadows` drew a ~10px **full-width dark band under the bar**.
+> - The surface for popups is 400px wide and the bubble 380, inset by
+>   `margin: 8px 10px 0 10px`. A compositor shadow there is a ghost outline, larger
+>   than the bubble and with a gap around it.
 >
-> **`shadows` was actively wrong.** It drew the shadow around the *surface*, so
-> it landed as a ~10px **full-width dark band under the bar**, in the gap between
-> waybar and the window, very obvious on an empty workspace. The giveaway was
-> that both panels darkened that band by the *identical* amount (−8.30 / −9.01 /
-> −5.94 across three regions) despite being completely different sizes; a panel's
-> own shadow cannot do that. `shadows disable` on both namespaces takes it to
-> **+0.00**, and the panels now cast from `box-shadow` in CSS, where the shape is
-> the real panel.
+> ⚠ The CSS shadows carry a **0-offset halo that is load-bearing**: it dims the
+> few pixels outside the rounded corners, where the focused window's border would
+> show. Without it the bottom-right corner went from 1 bright pixel (peak 104) to
+> 4 (peak 130).
 >
-> ⚠ Those CSS shadows carry a **0-offset halo that is load-bearing**: it dims the
-> few pixels outside the rounded corners where a cut-out would otherwise expose
-> the focused window's border. Removing the compositor shadow without adding it
-> took the bottom-right corner from 0 leaked pixels to 4 (peak 130); with it, 1
-> (peak 104).
->
-> ⚠ **Adding that CSS shadow is what forced the calendar's blur off.** The
-> compositor blurs every not-fully-transparent pixel, so a soft `0 12px 36px`
-> shadow hands it a ~36px ring of them and the blur region grows to the shadow's
-> whole extent: measured, the wallpaper for ~40px around the calendar went
-> visibly out of focus. Nothing is lost at 0.94 opacity; this is the same trade
-> already made for swaync, and the same mechanism as the bar's pills.
->
-> ⚠ **`swaync-notification-window` HAS THE SAME BUG, and this section said the
-> opposite for months.** The old claim (surface sized to the notification,
-> measured −0.00, so it keeps `shadows enable`) rested on a measurement that
-> answered a *different* question. It looked for the full-width band under the
-> bar that the other two panels drew, and this surface is far too small to reach
-> that band; −0.00 there says nothing about the surface's own outline. **A
-> surface-shaped artifact does not have to be full-width to be one.**
->
-> The surface is `notification-window-width` = **400px**; the bubble is **380**,
-> inset by `.notification`'s own `margin: 8px 10px 0 10px`. So the compositor
-> traced a rounded rect **10px wider on the left and 8px taller** than the
-> bubble, at **radius 12** against the bubble's **14**: a ghost outline with a
-> transparent gap between it and the thing it was supposed to be attached to.
-> That is exactly how it reads on screen: *an outline larger than the bubble.*
->
-> Measured on a live notification (surface `400x81` at `1520,52` output-local,
-> compositor shadow on vs off, baseline retaken in the same run): the halo
-> darkened **x1505..1520 by up to −7.4** luminance while the bubble's own left
-> edge is at **x1530**, and reached **14px above** the surface top.
->
-> `shadows disable` there too. The CSS pair on `.notification` then carries the
-> lift, and it being clipped at the surface edge does not matter: the step across
-> the clip measures **1.1** luminance (−1.13 just inside, 0.00 just outside),
-> and the shadow rises to **−2.3** where it meets the bubble, which is where a
-> shadow should be strongest anyway.
+> ⚠ A CSS shadow rules out blur on the same surface: the compositor blurs the whole
+> shadow, and the wallpaper for ~40px around the calendar went out of focus. At
+> 0.94 opacity nothing is lost.
 
 ### The layers, and why the numbers differ
 
 | surface | value | why |
 |---|---|---|
-| `window#waybar` (the strip) | `#11111b` @ **0.32** | ties the three pills into one piece of glass |
-| bar pills | `#11111b` @ **0.60** | eased once the strip carried part of the job |
-| swaync / calendar / fuzzel | `#11111b` @ **~0.94** | **not blurred**; see below |
+| `window#waybar` (the strip) | `#0b0b11` @ **0.32** | ties the three pills into one piece of glass |
+| bar pills | `#0b0b11` @ **0.60** | blurred, so a low alpha reads as glass |
+| swaync / panels / fuzzel | `#0b0b11` @ **0.90 to 0.94** | **not blurred**; see below |
 
 > [!IMPORTANT]
 > **Do not copy the bar's alpha onto the other surfaces.** The bar can sit at
@@ -2548,20 +2192,14 @@ stopped firing. Both are now 16px, so the family is consistent in pigment, edge
 > panel. Measured bleed-through (the same panel pixels over a text backdrop vs
 > over the wallpaper): **5.93 / 2.70 / 0.73** at 0.86 / 0.94 / 0.98.
 >
-> **Blur was re-tested for swaync rather than assumed**, since the bar's leak
-> turned out to be soft shadows: with its panel shadow tightened, blur *still*
-> smeared a 60px band beside the panel (backdrop texture 20.3 → 12.9 with blur
-> on, unchanged with it off). A panel-sized surface spills regardless.
+> Blur is no way out: with a tight shadow it still smeared a 60px band beside the
+> swaync panel. A panel-sized surface spills regardless.
 
 > [!NOTE]
-> **Tinting `window#waybar` removed the blur leak at source**, which was not
-> the reason for doing it. The compositor blurs every pixel that is not fully
-> transparent; with the strip transparent, only the pills and their shadows
-> were blurred, so the blurred area had a hard rectangular edge sitting in
-> sharp wallpaper. Tinting the whole strip makes it one uniform blur region:
-> high-frequency energy in the gaps between pills went **10.2 → 1.3**. The
-> trade is that the wallpaper behind the *whole* bar is blurred, not just
-> behind the pills.
+> **`window#waybar` must stay tinted.** With the strip transparent, only the pills
+> and their shadows are blurred, and the blurred area has a hard rectangular edge
+> in sharp wallpaper. The tint makes the strip one uniform blur region:
+> high-frequency energy in the gaps between pills went **10.2 → 1.3**.
 
 > [!NOTE]
 > **Darkening the pill is nearly free, which is not obvious.** Across
@@ -2572,104 +2210,58 @@ stopped firing. Both are now 16px, so the family is consistent in pigment, edge
 > **separation from the strip behind it**: below roughly +20 luminance the
 > pills start dissolving into the bar.
 
-
 The selected and hover states are a **dark pigment plus a lit edge**, not a
 color fill. Apple's Liquid Glass guidance is that a tint modulates the
 *material* rather than filling the shape, and that where a tint muddies the
-scene you lower saturation and **let edge cues carry the material**. A saturated
-fill is the specific thing it warns against, and the old sapphire→blue gradient
-on the focused workspace was exactly that: a painted chip sitting in a glass
-pill.
+scene you lower saturation and **let edge cues carry the material**.
 
 - `@glass-tint`: a dark pigment, not a hue; it deepens the pill it sits in
 - `@glass-edge`: the inset hairline that does the actual work of saying *this one*
-- `@glass-veil`: the same idea at hover strength
 
 ⚠ **Legibility decides these numbers, not taste.** Apple's floor is 4.5:1 for
 text over the material after blur; the focused numeral measures **12.8:1**.
 
-**`@blue` is now unused by any resting state.** It came off the focused
-workspace, the hover cue and finally the clock; one remaining blue thing reads
-as a leftover rather than a decision. **Urgent deliberately keeps its saturated
-fill**: drain that too and nothing in the bar can interrupt.
-
-⚠ **Even chip spacing needs measuring, not eyeballing.** The optical corrections
-center each glyph *within its own chip*, but the gap you see is ink-to-ink and
-every glyph's side bearing differs: nominally identical padding measured
-**22 / 27 / 25 / 31 px**. Two rounds against the ink-span script brought it to
-**29 / 29 / 29 / 31**.
-
-⚠ **…and then that tuning had to be undone, because it was written in the wrong
-property.** See *One box, one oval* below. Padding is no longer available for
-spacing; `margin` is.
+**Urgent keeps its saturated fill**, because nothing else in the bar interrupts.
 
 ### One box, one oval
 
-> [!CAUTION]
-> **The hover outline is an INSET ring, so it is drawn on the chip's
-> padding-box edge, which means padding stopped being invisible the moment the
-> oval replaced the pill-growth cue.** Every padding value in the status cluster
-> is now on screen. The scheme above had padding doing two incompatible jobs at
-> once (centering the glyph *and* evening the ink-to-ink gaps), plus four
-> different `min-width` floors left over from an anti-reflow pass. Measured on
-> the live bar:
->
-> | chip | padding | min-width | oval | ink off-center |
-> |---|---|---|---|---|
-> | `battery` | 9 / 2 | 14 | **25 × 28** | +3.0px |
-> | `idle_inhibitor` | 9 / 13 | — | **29 × 28** | +0.0px |
-> | `network` | 8 / 11 | 20 | **39 × 28** | +0.5px |
-> | `pulseaudio` | 12 / 9 | 20 | **41 × 28** | +2.5px |
-> | `custom/notification` | 10 / 10 | 26 | **46 × 28** | +1.0px |
->
-> A **21px spread** in oval width (the battery's ring barely over half the
-> hub's), with the glyph up to **3px** right of the ring it is supposed to sit
-> inside.
-
-The fix is to decouple the box from the glyph:
+The hover outline is an INSET ring, so it is drawn on the edge of the chip's
+padding box, and every padding value in the status cluster is on screen. Padding
+that also centers a glyph or evens a gap gives each chip a different oval: before
+this scheme they measured 25 to 46px wide, with glyphs up to 3px off center. So the
+box is decoupled from the glyph:
 
 - **`min-width: 13px` + a padding sum of `18px` on every glyph chip** → a
   uniform **31 × 24** oval, whatever the chip prints, and **33 × 28** once the
-  dwell bloom fires, which adds 1px to each side (sum 20, same offsets). ⚠ The
-  bloom deliberately does **not** grow `min-width`, even though that would keep
-  the splits in one place; see the shake caution in *Hover*.
+  dwell bloom fires, which adds 1px to each side. The bloom does **not** grow
+  `min-width`; see the shake caution in *Hover*.
 - the 18px is **split** per glyph by that glyph's own ink offset. Moving *N*px
   of padding from left to right pulls the content box *N*px left without
   changing the total, so the ink lands on the ring's center line and the ring
   does not move.
-- **`margin`**, outside the padding box so it cannot touch the oval, is now
-  the only lever for inter-chip spacing.
+- **`margin`**, outside the padding box so it cannot touch the oval, is the only
+  lever for inter-chip spacing.
 
-Result: oval width spread **0px**, ink centerd to within **±0.5px** (confirmed
-twice, by ink bounding box and by luminance-weighted centroid, which agree). The
-status pill is **24px narrower** (198 → 174).
+Result: oval width spread **0px**, ink centered to within **±0.5px**.
 
 > [!WARNING]
-> **13, not 12, and the parity is the point.** GTK centers the label in the
-> content box by an **integer** offset, so with an odd gap between the box and
-> the glyph's 7px natural width it floors, and the glyph lands half a pixel
-> left. At `min-width: 12px` all five chips measured
-> **−0.51 · −0.11 · −0.74 · −0.53 · −1.14px**: a bias in the *same direction*
-> on every one, which is the signature of a rounding rather than of a bad
-> correction value. `13 − 7 = 6` divides evenly and it disappears. Keep
-> `(min-width − 7)` even.
+> **13, not 12.** GTK centers the label in the content box by an **integer**
+> offset, so with an odd gap between the box and the glyph's 7px natural width it
+> floors. At `min-width: 12px` all five chips measured 0.1 to 1.1px left of
+> center. Keep `(min-width − 7)` even.
 
 > [!CAUTION]
-> **A shorthand later in the file silently beat the longhand correction.**
-> `#custom-notification` carried `padding: 0 10px` in its color rule, ~100
-> lines below its `padding-left`/`padding-right` correction. Same specificity,
-> later wins, and a shorthand overrides both longhands, so the bell's optical
-> correction was dead code for as long as both existed, with nothing on screen
-> to say why the glyph sat off-center. One chip, one place for its padding.
+> **A shorthand later in the file silently beats a longhand correction.** A
+> `padding: 0 10px` in a color rule further down overrides `padding-left` and
+> `padding-right` at equal specificity. One chip, one place for its padding.
 
-**The chip margins are deliberately all still 1px.** With uniform boxes and
-centerd glyphs the ink-to-ink gaps come out at **23 / 21 / 24 / 24 px**, a 3px
-spread against the 9px that justified hand-tuning them in the first place, and
-not worth closing: the volume ramp is three glyphs whose ink is **4.9 / 7.3 /
-9.8px** wide, so two of those four gaps swing **±2.4px** with nothing but the
-volume level. Tuning them to the pixel would be tuning to one screenshot of one
-volume. The same caveat is why `pulseaudio`'s own correction is 1px rather than
-an exact value: its offset is 0.00 / 0.40 / 1.62px depending on level.
+**The chip margins are all 1px on purpose.** The ink-to-ink gaps come out at **23 /
+21 / 24 / 24 px**, and evening them is not worth it: the volume ramp is three glyphs
+whose ink is **4.9 / 7.3 / 9.8px** wide, so two of those four gaps swing **±2.4px**
+with nothing but the volume level. Tuning them to the pixel would be tuning to one
+screenshot of one volume. The same caveat is why `pulseaudio`'s own correction is
+1px rather than an exact value: its offset is 0.00 / 0.40 / 1.62px depending on
+level.
 
 End clearance inside the pill is **5px** each side (`#status` padding 4 + the
 chip's 1px margin) against 2px between chips, measured symmetric (pill interior
@@ -2734,11 +2326,14 @@ env WLR_BACKENDS=headless sway --validate -c config/sway/config
 `--validate` does more than parse: it checks that the background file actually
 exists, and it reads `include`d files (errors name the included path and line).
 
-Reload a running session without logging out:
+Reload a running session without logging out. Save your work first: a reload has
+killed the compositor once (see the caution under *`smart_gaps off`: a lone window
+is framed like a tiled one*). Never test with `swaymsg output <name> disable` or `enable`, which has
+killed it too; use `swaymsg create_output`.
 
 ```bash
 swaymsg reload                    # sway + anything on exec_always
-pkill -SIGUSR2 waybar             # waybar only
+systemctl --user reload-or-restart waybar.service   # waybar only
 swaync-client --reload-config && swaync-client --reload-css
 pkill -x swayosd-server           # restarted by exec_always on the next reload
 ```
@@ -2763,31 +2358,58 @@ except Exception as exc:
 PY
 ```
 
-Under sway you can also verify the result rather than trusting it: `grim -c -g
-"<x>,<y> <w>x<h>" out.png` captures a region with the cursor drawn, which is how
-the tooltips and the swayosd overlay were checked. ⚠ The note that used to sit here (that `grim -g` takes
-**global** coordinates while `swaymsg seat seat0 cursor set` takes
-**output-relative** ones) was **wrong**, and believing it is the easy hour to
-lose. Both are global; see the CAUTION block under *The hover ring* for the
-man-page wording and the re-measurement.
+### Screenshots and the pointer
+
+`grim -c -g "<x>,<y> <w>x<h>" out.png` captures a region with the cursor drawn.
+What goes wrong when you check the desktop this way:
+
+- **`grim -g`, `swaymsg seat - cursor set` and the rects in `get_tree` all use
+  global coordinates.** `eDP-1` is at y=120 on the dock. Only a full screenshot of
+  one output starts at its own 0,0.
+- **`cursor set` returns `success: true` whatever you pass it**, and a value of 0
+  leaves that coordinate as it was (`sway-input(5)`).
+- **`mouse_warping output` moves the pointer to the center of an output on every
+  `focus output`.** Do not change the focus inside a pointer measurement.
+- **`cursor set` fires no motion event**, so there is no `:hover` and no tooltip.
+  Walk the pointer in, and check that the hover ring is there before you conclude
+  anything from its absence:
+
+  ```sh
+  swaymsg "seat - cursor set 1884 180"                      # below the target, on eDP-1
+  for i in $(seq 7); do swaymsg "seat - cursor move 0 -5"; sleep 0.12; done
+  sleep 2.5                                                 # past the tooltip delay
+  ```
+
+- **Take shots with the pointer on the button and away from it.** A tooltip is only
+  in the first kind.
+- **Do not match an exact RGB value.** A `box-shadow` blends with what is behind it,
+  so a line that is plainly on screen has no pixel of its own color.
+- **A closed panel looks like a clean one.** Check that its namespace is in
+  `layer_shell_surfaces` (`swaymsg -t get_outputs`) first;
+  `swaync-client --reload-css` can leave it closed.
+- `swaymsg seat - cursor press button1` did not activate GTK buttons here. Emit
+  `clicked` on the widget instead.
+- `pkill -f sway-calendar` kills your own shell, whose command line contains the
+  string.
+- An offscreen GTK harness answers questions about allocation, but it does not
+  reproduce the clipping of a chip on the bar.
 
 ## The clock is the center module, and the calendar is a real window
 
-The clock sits in waybar's **`modules-center`**, where `sway/window` used to be.
-Consequence, stated plainly because it has already misled two comments in
-`config/sway/config`: **the window title is not displayed anywhere on this
-desktop**: no titlebars, and now nothing in the bar either. Putting
-`"sway/window"` back in `modules-center` restores it, and the clock then has to
-move back to `modules-right`.
+The clock sits in waybar's **`modules-center`**. **The window title is not displayed
+anywhere on this desktop**: there are no titlebars, and nothing in the bar shows
+it. To get it back, define `"sway/window"` in `modules-center`, move the clock to
+`modules-right` and change `--anchor` for `sway-calendar` to `right`, both in
+`config/waybar/config` and in `config/sway/config`.
 
 Left-clicking the clock opens `sway-calendar`.
 
 ### Why the calendar is a separate window and not waybar's
 
-waybar's clock *can* render a calendar: `tooltip-format` accepts `{calendar}`,
-and `actions.on-scroll-up: shift_up` flips months. That is what this used to do,
-and it cannot be browsed, because **a GTK tooltip is hover-only and waybar has no
-lever to open one on click or keep it open**:
+waybar's clock *can* render a calendar: `tooltip-format` accepts `{calendar}`, and
+`actions.on-scroll-up: shift_up` flips months. It cannot be browsed, because **a GTK
+tooltip is hover-only and waybar has no lever to open one on click or keep it
+open**:
 
 - reaching for a month arrow moves the pointer off the clock, which dismisses the
   surface you are reaching into;
@@ -2803,23 +2425,17 @@ loss once armed.
 
 ### It is a layer-shell panel, which is what stops it jumping
 
-**First version was a plain xdg_toplevel (as the retired `sway-quickpanel` was), and that was the
-wrong shape.** A Wayland client cannot position its own toplevel: there is no
-`move()`; sway owns the position. So sway placed it mid-screen and a `swaymsg move
-absolute position` dragged it under the clock a frame or two later, which is
-**visible**: the calendar appeared in the middle of the screen and slid. That is
-not tunable, only shrinkable, because the move can by definition only happen once
-the surface already exists.
+A Wayland client cannot position its own toplevel: sway places it mid-screen, and a
+`swaymsg move absolute position` drags it under the clock a frame or two later,
+**visibly**.
 
 `zwlr_layer_shell_v1` expresses position as anchors and margins that the
 compositor applies in the **initial configure**, so the first frame is already in
 place. It is what waybar and swaync themselves use. Verified top edge y=**52**,
 the same row as the control center, so the two line up when both are open.
 
-It also deletes a pile of incidental machinery: no `for_window` rules, no `app_id`
-criteria, no IPC round-trip, no retry loop, no output arithmetic, and no
-`client.focused` border (a layer surface gets none), so the blue focus ring the
-toplevel version had is simply gone.
+It also needs no `for_window` rules, and none can match it: a layer surface is not
+in the window tree, and gets no `client.focused` border.
 
 ```python
 GtkLayerShell.init_for_window(win)                  # before the first map
@@ -2833,25 +2449,15 @@ set_anchor(TOP, True); set_margin(TOP, GAP)
 `GAP` is **0** because a layer surface's margins resolve against the **usable
 area**, so waybar's 52px exclusive zone is already subtracted (no bar arithmetic),
 and a tiled window starts at that same y, so any margin drops the calendar
-below the window beside it. (It was 6, from a comment that put the zone at 46 by
-omitting waybar's `margin-bottom`; see *Margins* above.)
+below the window beside it; see *Margins* below.
 `--anchor left|center|right` must match which module list holds the clock.
 
 > [!CAUTION]
 > **A layer surface fires a spurious `focus-in` → `focus-out` immediately after
 > map, and a bare close-on-focus-loss handler therefore kills it before it
 > draws.** Symptom: the script exits **0 instantly**: no window, no output, no
-> error, nothing to grep for. The same handler is correct on an xdg_toplevel
-> (an xdg_toplevel can, which is what the retired `sway-quickpanel` relied on),
-> so the port to layer-shell is what broke it.
-> Gating on "have we ever had focus" does **not** help: the spurious `focus-in`
-> already set that. Traced with signal logging:
->
-> ```
-> SIGNAL: map-event
-> SIGNAL: focus-in
-> SIGNAL: focus-out, _had_focus= True     <- quits here
-> ```
+> error, nothing to grep for. Gating on "have we ever had focus" does **not** help:
+> the spurious `focus-in` already set that.
 >
 > Fix is a `FOCUS_ARM_MS` (500ms) arming delay: ignore focus events through the
 > startup churn, then behave normally.
@@ -2874,22 +2480,28 @@ is therefore built once by a resident server (autostarted from
 `config/sway/config`, the same shape as `swayosd-server`) and a click just signals
 it: **SIGUSR1 toggles visibility**.
 
-Measured after: **~58-65ms** per click, and the server costs ~55 MB RSS resident.
+The server costs ~55 MB RSS resident. A click costs little more than starting
+Python (medians of 60 interleaved runs):
+
+| | before the split | after |
+|---|---|---|
+| `python3 -c pass` | 16 ms | 16 ms |
+| `sway-controlcenter` | 43 ms | 21 ms |
+| `sway-calendar` | 30 ms | 22 ms |
+
+The difference is compilation: Python never caches the bytecode of the script it
+is given, so each click used to compile a whole panel in order to skip it.
 
 > [!CAUTION]
-> **The client path must not import GTK, and defining helpers above `import gi`
-> does not achieve that.** Module-level imports run at exec time, before `main()`
-> is entered, so the first version of this optimization put the dispatch inside
-> `main()` and measured **~280ms per click**, i.e. no better than spawning a fresh
-> calendar. The dispatch itself has to run at module level, above the import:
+> **The click must not import GTK.** With `import gi` before the dispatch a click
+> measured **~280ms**, no better than a fresh calendar. So the scripts import
+> nothing but `panels/server.py` until they know they are the server:
 >
 > ```python
-> if __name__ == "__main__":
->     _rc = client_fast_path(sys.argv[1:])
->     if _rc is not None:
->         sys.exit(_rc)
->
-> import gi  # noqa: E402
+> code = server.client_fast_path("sway-calendar", __doc__, sys.argv[1:])
+> if code is None:
+>     from panels import calendar_ui
+>     code = calendar_ui.main(__file__)
 > ```
 >
 > `--help` and the duplicate-`--server` decline are handled there too, so neither
@@ -2897,9 +2509,9 @@ Measured after: **~58-65ms** per click, and the server costs ~55 MB RSS resident
 
 Consequences worth knowing:
 
-- **Escape and focus-loss now `hide()`, they do not quit**: quitting would throw
+- **Escape and focus-loss hide the window, they do not quit**: quitting would throw
   away the pre-built window that makes the next click instant.
-- **`toggle_visible()` re-derives today and re-arms the focus guard on every
+- **`show_panel()` re-derives today and re-arms the focus guard on every
   show.** A resident server easily outlives midnight, which would otherwise leave
   the cached `self.today` highlighting yesterday; and the post-map focus-out churn
   happens on *every* map, not just the first, so an un-rearmed guard would dismiss
@@ -2909,10 +2521,9 @@ Consequences worth knowing:
   *only* on the fallback path where no server was running. Change both together.
 - **The autostart deliberately has no `pgrep` guard.** `pgrep -f sway-calendar`
   would match the `sh -c` running the line itself and never fire, the same
-  self-match trap the `autotiling` comment records. The script guards itself via
-  its pidfile instead, which is what makes it safe under `exec_always` re-running
-  on every reload. Verified: two consecutive `swaymsg reload`s leave exactly one
-  resident server.
+  self-match trap the `autotiling` comment records. The script guards itself with a
+  lock instead (see *Clicking the clock again closes it*), so a reload leaves
+  exactly one server.
 
 ### The font is Cantarell, the one place here that is not IosevkaTerm
 
@@ -2955,15 +2566,11 @@ Consequences, all intended:
 
 - **While open, the calendar is modal**: the dismissing click does not pass through
   to the window beneath. GNOME's shell popovers behave the same way.
-- **The offsets moved off the surface and onto the box.** `GAP` / `EDGE_MARGIN` are
-  now GTK margins on the panel widget, because surface margins would inset the
-  *clickable region* instead. The surface's top edge is the usable area's top
-  (waybar's zone already subtracted), so `GAP` 6 still lands the panel on y52,
-  verified: visible panel top 52, allocation y 6 within the surface, therefore
-  surface top 46.
+- **The offsets are on the box, not on the surface.** `GAP` and `EDGE_MARGIN` are
+  GTK margins on the panel widget, because surface margins would inset the
+  *clickable region* instead.
 - **The bar stays clickable.** `set_exclusive_zone(0)` means the surface starts at
-  46, and waybar occupies 0-45, so the clock still receives its own clicks and the
-  toggle keeps working. That is the number to check if the clock ever goes dead.
+  y=52, below waybar's exclusive zone, so the clock still receives its own clicks.
 - **The window background must be transparent and the *box* opaque**, or the panel
   paints the entire screen. `Gdk.Screen.get_rgba_visual()` is non-null and the
   screen is composited here, so `background-color: transparent` on `window` is
@@ -2974,8 +2581,9 @@ Consequences, all intended:
 > panel's own 12px padding is not a child: a `Gtk.Box` has no event window, so a
 > click on the padding arrives at the toplevel handler exactly like a click on the
 > wallpaper. Only geometry separates them, and dismissing on a click just inside
-> your own border feels broken. Clicks on the day and nav buttons never reach the
-> handler at all, which is correct: they are consumed by the buttons.
+> your own border feels broken. Single left clicks on the day and nav buttons never
+> reach the handler: the buttons consume them. Right, middle and double clicks do
+> reach it, in the *button's* coordinates, so the handler converts them first.
 
 > [!NOTE]
 > The `CSS` constant is a Python **bytes** literal, so it must stay pure ASCII:
@@ -2988,31 +2596,29 @@ Consequences, all intended:
 ### Clicking the clock again closes it
 
 **This needs an explicit single-instance check and cannot be left to focus-out.**
-waybar's surface requests no keyboard focus, so clicking the clock does not
-deliver a focus-out to the calendar; an early version just stacked a second
-calendar on top of the first. A pidfile in `$XDG_RUNTIME_DIR` names the resident
-server, and a click sends it **`SIGUSR1`**, which toggles visibility.
+waybar's surface requests no keyboard focus, so clicking the clock does not deliver
+a focus-out to the calendar. The resident server holds an `flock` on a pidfile in
+`$XDG_RUNTIME_DIR`, and a click that finds the lock taken sends the pid in it
+**`SIGUSR1`**, which toggles visibility.
 
-- **A stale pidfile is treated as "not running"**, not as an error (probed with
-  `os.kill(pid, 0)`), so a crash or a reboot can never wedge the toggle into never
-  opening again; a click in that state starts a fresh server instead.
-- **`SIGTERM` is handled via `GLib.unix_signal_add`** rather than left to the
-  default disposition, so the `finally` runs and the pidfile is removed.
-  `unix_signal_add` defers to the main loop instead of running Python inside a
-  signal handler.
+- **The lock says who the server is, not the pid**, so a pidfile left by a crash is
+  harmless: the lock is free, and the click starts a fresh server. The file is
+  never removed, because deleting a locked file would let two servers each hold a
+  lock on a different one.
+- **The lock is taken before GTK is imported.** Otherwise a second start would not
+  see the first for some 300 ms.
+- **`SIGUSR1` is ignored until the real handler is installed**, and across the
+  `execv` respawn. Its default action is to kill, so a click landing in either
+  window would end the server.
 
-Verified: open → close → open → close, exactly one resident server across repeated
-`swaymsg reload`s, and the pidfile cleaned up on exit.
-
-The clock's `tooltip` is now `false`. Keeping both was considered and rejected:
-two calendars, one of which vanishes when you try to use it, is worse than one
-that works. It also removes a second problem for free: a clock tooltip is its own
-surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
+The clock's `tooltip` is `false`: a second calendar that vanishes when you reach for
+it helps nobody, and the tooltip would overlap the panel.
 
 | Input | Action |
 |---|---|
 | click the arrows | previous / next month |
-| scroll wheel | previous / next month |
+| scroll wheel | previous / next month, one per notch |
+| touchpad scroll, or a virtual pointer that sends no notches | previous / next month, one per 1.0 of accumulated scroll delta |
 | **Shift** + scroll | previous / next **year** |
 | `PageUp` / `PageDown` | previous / next month |
 | `Shift+PageUp/PageDown` | previous / next year |
@@ -3035,36 +2641,16 @@ surface and overlapped the swaync panel, exactly as `custom/notification`'s did.
 > resolved first, finds no requirement, loads the newest on the system (GTK **4**),
 > and then `require_version("Gtk", "3.0")` fails with `RepositoryError: Requiring
 > namespace 'Gdk' version '3.0', but '4.0' is already loaded`. `py_compile` does
-> **not** catch it; this file shipped with that bug until its first real run, and
-> a test harness importing the module hit the same thing from the other side.
-
-> [!TIP]
-> **Two traps when testing this from a script rather than by hand.**
-> - **`pkill -f sway-calendar` kills your own shell.** `-f` matches full command
->   lines and yours contains the string. Use `swaymsg '[app_id="sway-calendar"] kill'`.
->   Same self-match trap the `autotiling` comment in `config/sway/config` records.
-> - **`swaymsg -t get_tree` rects are GLOBAL; screenshots are output-local.**
->   `eDP-1` is at global y=120 here, so cropping a window's tree rect out of a
->   `grim` capture needs y−120. Getting it wrong crops a band of terminal and
->   looks like the window rendered without its header.
->
-> Synthetic clicks via `swaymsg seat - cursor press button1` report
-> `"success": true` but did **not** activate GTK buttons here, even with the
-> pointer walked in via `cursor move`. Verify the widgets by emitting `clicked`
-> and feeding `Gdk.EventKey` to the handler instead; that is what the checks in
-> *Validating a change* do.
+> **not** catch it.
 
 ## Notifications: swaync, with mako as fallback
 
 > [!WARNING]
-> **`swaync-client` BLOCKS when no daemon is running; it does not fail.** This
-> caused a real outage: the autostart line read
-> `if swaync-client --reload-config; then …; else swaync; fi`, on the assumption
-> that the reload fails when nothing is listening. It does not. It prints
+> **`swaync-client` BLOCKS when no daemon is running; it does not fail.** It prints
 > `Could not connect to CC service. Will wait for connection...` and waits
-> forever, so the `else` is unreachable and **swaync never starts at all**,
-> observed still hung 24 minutes into a fresh session. Symptom: the control
-> center "stops opening" and the waybar bell does nothing, silently.
+> forever. So in `if swaync-client --reload-config; then …; else swaync; fi` the
+> `else` is unreachable, and **swaync never starts at all**: the control center does
+> not open and the waybar bell does nothing, silently.
 >
 > The condition must be `pgrep`, never the client's exit code:
 >
@@ -3094,29 +2680,23 @@ exec_always makoctl reload || mako
 > mako config present at all, every notification stays on screen until clicked.
 > `config/mako/config` exists primarily to fix that.
 
-If your distro packages `waybar.service` / `mako.service` / `swaync.service` as
+If your distro packages `mako.service` / `swaync.service` as
 `WantedBy=graphical-session.target`, mask them: that target is reached by GNOME
-too, so they fire and fail on every GNOME login. Sway launches all three itself
-via `exec_always`:
+too, so they fire and fail on every GNOME login. Sway starts the daemon itself:
 
 ```bash
-systemctl --user mask waybar.service mako.service swaync.service
+systemctl --user mask mako.service swaync.service
 ```
 
+Debian's `poweralertd.service` starts in GNOME sessions the same way. It works
+there, so you get its battery notifications beside GNOME's own; mask it too if
+you do not want both. Sway runs the program directly and does not need the unit.
+
+⚠ **Do not mask `waybar.service`.** Sway starts the bar through that unit. The
+one linked from this repo replaces the packaged one and has no `[Install]`
+section, so GNOME does not start it.
+
 ## One destination: a readout left-clicks to the surface that can operate it
-
-That is a rule, not four independent choices; keep it when adding a readout.
-
-It began as something stricter: *every* readout ran `swaync-client -t -sw`, on the
-reasoning that if the numbers live one click away (see *The bar shows almost no
-numbers*), that click has to be predictable, and a cluster where each glyph opens
-a different tool reintroduces the friction the restrained bar removes.
-
-That reasoning was sound while swaync was the only panel. `sway-controlcenter`
-broke the tie by being able to *act*: it carries a real volume slider, a sink
-picker and the wifi picker. Sending the speaker glyph past it to a notification
-list is the surprise. So the rule now splits by capability, which is just as
-predictable and answers the question the click was actually asking:
 
 **A readout with a control surface opens it. A readout with only a number opens
 the panel that holds the number.**
@@ -3124,7 +2704,8 @@ the panel that holds the number.**
 | module | left | middle | right |
 |---|---|---|---|
 | `pulseaudio` | `sway-controlcenter`: slider + sink picker | swaync | `pavucontrol` |
-| `network` | `sway-controlcenter`: the wifi picker | swaync | `nm-connection-editor` |
+| `network`, `custom/network` | `sway-controlcenter`: the wifi picker | swaync | `nm-connection-editor` |
+| `bluetooth` | `sway-controlcenter`: the device list | swaync | `blueman-manager` |
 | `battery` | swaync: nothing to operate, and it holds the percentage | — | — |
 | `custom/notification` | swaync: it *is* the swaync button | — | DND toggle |
 | `clock` | `sway-calendar` | — | — |
@@ -3132,31 +2713,16 @@ the panel that holds the number.**
 Secondary buttons are still the **only** route to those tools from the bar, so
 none of them is interchangeable.
 
-Two things not to undo by accident:
+`idle_inhibitor` is exempt: it is not a readout, and a click toggles it.
 
-- **`nm-connection-editor` moved to right-click; it was not dropped.** It is what
-  justifies `network-manager-gnome` in `swayPackages`, so check there before
-  deleting that line. nm-applet's *other* job (being NetworkManager's secret
-  agent, i.e. the wifi password prompt) is independent of any click and comes
-  from the `exec nm-applet` line in `config/sway/config`.
-- **`idle_inhibitor` is deliberately exempt.** It is not a readout; it toggles a
-  Wayland object it holds on waybar's own surface (see the `modules-right`
-  comment), so sending it to the control center would break the one thing it does.
-
-`battery` had no click action at all before, so nothing was displaced there.
-
-## The control hub (what used to be "the notification bell")
+## The control hub
 
 `custom/notification` is the **last** entry in `modules-right` and its glyph is
 `md-tune` (U+F062E, two horizontal sliders), the same shorthand macOS uses for
-Control Center. It stopped being "notifications" when it took the corner: behind
-it are the volume and brightness sliders, the system readouts, the session
-actions and the notification list. DND swaps to `md-weather_night` (U+F0594),
-the crescent macOS uses for Focus. Unread count still reads out via `{icon}{}`.
-
-Moved *into* the panel: **power** (it was already there: swaync's buttons-grid
-ran the same `sway-powermenu`, so the bar entry was a second door to one room)
-and the **hardware readouts** (now the `system-stats` widget).
+Control Center. Behind it are the volume and brightness sliders, the system
+readouts, the session actions and the notification list. DND swaps to
+`md-weather_night` (U+F0594), the crescent macOS uses for Focus. Unread count still
+reads out via `{icon}{}`.
 
 Deliberately **left on the bar**: `idle_inhibitor`. It is not a readout; it is
 the thing that actually holds the Wayland `zwp_idle_inhibitor_v1` object on
@@ -3165,197 +2731,29 @@ on `PATH` holds that object; the nearest shell equivalent (killing `swayidle`)
 would also drop `before-sleep "$lock"`, so a lid-close suspend would stop locking
 the screen. Correct where it is.
 
-`custom/power` is still **defined** but out of `modules-right`; re-adding it is
-one array entry, and its comment is the only written copy of the
-`$HOME`-not-a-bare-name / GDM-PATH trap.
+### The corners of the panel
 
-### ✅ RESOLVED: the "disjointed corners" at the top right of the panel
+Two things have to hold for the round corners of the swaync panel to look right:
 
-**There were two independent causes, and the one you actually see in normal use
-was the waybar tooltip, not the window border.** Both are fixed:
+- **The module that opens the panel has no tooltip.** `custom/notification` has
+  `"tooltip": false`. A GTK tooltip is its own surface, not confined to the bar's
+  height. It covered the panel's top-right corner whenever the panel was opened by
+  hand, since the pointer is then still on the button. With no text of its own a
+  tooltip repeats the module's label.
+- **Nothing bright shows in the cut-outs.** With `hide_edge_borders --i3 smart` a
+  lone window has no border under the panel, and the panel's drop shadow dims the
+  ~5px outside its edge. Measured in the worst case (two windows, the right one
+  focused): **0** bright pixels per corner at radius 16. A straight bright segment
+  against a curve catches the eye at a fraction of the contrast it needs elsewhere.
 
-| cause | fix | measured |
-|---|---|---|
-| waybar's `custom/notification` **tooltip** rendering over the panel's corner | `"tooltip": false` in `config/waybar/config` | tooltip px over the corner **458 → 0** |
-| `client.focused`'s border/indicator exposed by the panel's **corner radius** | `border-radius: 0` (all four corners) in `config/swaync/style.css` | leaks per corner **7/3/30/0 → 0/0/18*/0** |
+`control-center-height` has no effect while `fit-to-screen` is true: at 300, 600
+and 900 the panel measured the same height, the output minus the margins.
 
-<sub>* the residual 18 is a 1px edge bleed, not a corner cut-out; see below.</sub>
+### Margins: the panels line up with the tiled window
 
-> [!IMPORTANT]
-> **The border half of this was superseded on 2026-08-09: the panel is rounded
-> again at 16px** (`config/swaync/style.css`), matching fuzzel, the waybar pills
-> and `sway-calendar`. The tooltip fix stands unchanged; that was always the
-> cause you actually saw.
->
-> Two changes since killed the border half. `hide_edge_borders --i3 smart` means
-> a single-window workspace has **no border under the panel at all**, and the
-> panel's drop shadow dims the ~5px band just outside its edge (precisely the
-> band a radius exposes), so the border arrives in the cut-out pre-dimmed
-> instead of undimmed. Re-measured with the worst case rebuilt deliberately (two
-> windows so borders return, rightmost focused so `#89b4fa` runs the full height
-> at x=1908-1909 under the panel edge): bright pixels per corner are **0/0/0/0
-> at radius 16**, identical to squared, peaks 76/76/65/65 vs 76/78/56/56. The
-> shadow does it: same column, panel open vs closed, y≤50 is untouched while
-> y=54 goes (133,175,243) → (67,69,88).
->
-> The measurement tables below are still correct **for the geometry they were
-> taken in**: margins were `top 14 / right 8` then and are `top 5 / right 10`
-> now, and `usable_area.y` is **52** (waybar `height 40 + margin-top 6 +
-> margin-bottom 6`), not the 46 used below, which puts the panel top at y=57 and
-> the window's top border at y=52-53, i.e. *above* the panel, not under it.
-> Re-derive before reusing a number from here.
->
-> ⚠ **Confirm the panel is open before believing a clean corner measurement.** A
-> closed panel measures zero leaks in all four corners and is indistinguishable
-> from a pass; `swaync-client --reload-css` can leave it closed. Assert
-> `swaync-control-center` is in `swaymsg -t get_outputs` → `layer_shell_surfaces`
-> first. That produced a false pass during this very change.
-
-**The tooltip is the one that mattered, and it hid the real story for months.**
-`custom/notification` had `"tooltip": true`, commented as showing swaync's own
-text ("3 Notifications"). That field is **empty when idle**, which is most of the
-time, and waybar then falls back to rendering the module's *own label*, so the
-tooltip was a rounded box containing nothing but a copy of the md-tune glyph you
-were already pointing at. A GTK tooltip is its own surface and is **not** confined
-to waybar's 40px height: this one drew at x≈1855-1910, **y≈46-93**, straight over
-the control center's top-right corner and part of "Clear all". Its rounded corners
-meeting the panel's edge is precisely the "two corners that don't line up" look.
-
-And it was not an edge case: **it was the default view of the panel.** Opening
-the control center by clicking that button leaves the pointer parked on it, so the
-tooltip was on screen *every time the panel was opened by hand*. It vanished only
-when opening via `$mod+n` or after moving the mouse, which is exactly what every
-diagnostic screenshot did, which is why the region kept measuring clean while
-the artifact was plainly visible in use.
-
-> [!TIP]
-> Other modules' tooltips can overlap the panel too; the clock's lands in the
-> same band. That one is left alone: it carries a real calendar, and the clock is
-> not the button that opens the panel, so you have to go out of your way to see
-> them together. The rule is only that **the module which opens the panel must
-> not have a tooltip.**
-
-The rest of this section is the border half. Three of the four things previously
-written about it were wrong, and the corrections are the valuable part.
-
-**The geometry, which is simple and was not.** ⚠ *The numbers in this block are
-the ones in force when the border half was investigated, and both have since
-changed; see the [!IMPORTANT] note at the top of this section. The zone is now
-**52** (the `margin-bottom 6` term was missing), and the gaps are `outer 2` /
-`top -8`, putting a window's top edge at 52.* As measured then:
-
-```
-panel top edge y  =  46 + control-center-margin-top      (linear, no clamp)
-window top edge y =  46 + gaps outer 4 + gaps inner 8  =  58
-```
-
-The focused window's 2px `client.focused` border therefore occupies rows
-**y=58-59**, and its right border occupies **x=1906-1907** (window rect
-`x=12 w=1896`, confirmed via `swaymsg -t get_tree`).
-
-**What was actually wrong with the panel, and what was not:**
-
-- ❌ *"`control-center-margin-top` clamps the panel at y=58 for any value ≥14."*
-  It does not clamp at all. Measured: 0→47, 2→49, 4→51, 6→53, 8→55, 10→57,
-  14→61, exactly linear. The old measurement was reading **the window's border
-  row at y=58**, which never moves, so every margin value looked the same.
-  ⚠ **Identify the panel by its color** (`@panel` over dark content reads
-  `(24,24,36)`) **and across a wide row run, not one column.** A single-column
-  probe at x=1700 manufactured a *second* fake clamp later in this same work
-  (margins 6 and 8 both reporting y=60); the row-wide test
-  (`>300 panel-colored px across x=1500..1900`) is what gave the clean line
-  above. Two different bad measurements, same wrong conclusion.
-- ❌ *"At margin 8 the panel intruded into waybar's exclusive zone."* At 8 the
-  panel top is y=55, well *below* the boundary at 46.
-- ❌ *"14 is the right value, because it keeps the panel clear of the border
-  rows so the corner radius cannot leak them."* True while a corner was rounded,
-  **obsolete now that all four are square.** There is no cut-out, so the panel
-  just covers the border uniformly, and covering it is *better*: at 14 a bright
-  blue line sat in the gap between bar and panel (y=58 reads **177** in blue); at
-  5 the panel covers it and it reads **49**. See *Margins* below for the values
-  that replaced it.
-- ❌ *"A straight-edged stub pokes out of the rounded corners."* That shape was
-  a **GTK tooltip**; see the caution below. With the pointer parked away, row
-  y=58 is continuous full-strength `#89b4fa` `(137,180,250)` across the whole
-  screen, and under the open panel it is a smooth gradient (250 → 177 under the
-  body, easing back to 218 at the corner) with no discontinuity anywhere.
-- ✅ *"It is sway's own window decoration, not drawn by swaync."* Correct, but
-  it was the **indicator**, not the border: an ~11px cream patch at
-  x=1906-1907, y=60-67, peak `(204,187,185)`, i.e. `client.focused`'s
-  `indicator` `#f5e0dc` on the window's right border. The left corner has no
-  equivalent because the window's left border is at x=12, nowhere near the
-  panel.
-
-**The sign was backwards.** This used to be written up as "a translucent panel
-with rounded corners *reveals* what is behind the cut-out". In fact `@panel` is
-94% opaque and is what **conceals** that border, dimming it from
-`(245,224,220)` to `(36,35,47)` everywhere it covers it. The radius leaves the
-first few rows uncovered, and those are the tick. Which is why **both margin
-levers make it worse, measured**:
-
-| change | cream px in corner | peak |
-|---|---|---|
-| `margin-top 14`, `margin-right 8` | 11 | 204 |
-| `margin-right` 14 / 16 / 20 | 60 | 218 / 221 / 224 |
-| `margin-top 26` | indicator exposed 15px instead of 7 | — |
-
-Squaring covers those rows instead of moving them, which is why it works, and it
-had to be applied to **all four** corners, not just the top two.
-
-**Squaring only the top was an incomplete fix.** The first pass reasoned that the
-bottom corners were far from any border, on the assumption that the panel is
-`control-center-height` tall. It is not:
-
-> [!IMPORTANT]
-> **`control-center-height` is inert while `fit-to-screen: true`.** Measured at
-> 300, 600 and 900: the panel is **1130px** every time (y=61..1190), filling the
-> output minus the margins. So `"control-center-height": 600` describes nothing;
-> do not reason about the panel's extent from it.
-
-At 1130px the panel's bottom edge (y=1190) sits just past the window's bottom
-border (y=1186-1187), so the bottom corners clipped it under exactly the same
-geometry as the top. That exposure was measured, judged "faint enough to keep the
-rounding", and it was still plainly visible in use as a bright block welded to a
-rounded corner. **The mismatch is what the eye catches, not the brightness**: a
-straight bright segment against a curve reads as a defect at a fraction of the
-contrast that the same segment needs to be noticed against a straight edge. Pixel
-counts are the wrong metric for deciding whether to keep a radius.
-
-Bright pixels strictly inside the panel, per corner:
-
-| `border-radius` | top-right | bottom-right | bottom-left | top-left |
-|---|---|---|---|---|
-| `18px` (original) | 7 | 3 | 30 | 0 |
-| `0 0 18px 18px` (first pass) | 0 | 3 | 30 | 0 |
-| **`0`** (shipped) | **0** | **0** | **18** | **0** |
-
-The bottom-left residue of 18 is **not** a corner cut-out: it is the border
-bleeding through the panel's own `1px solid @surface0` edge at x=1443, a 1px-wide
-effect no radius change can reach. Every actual cut-out leak is zero.
-
-At full height against the screen's corner the squared panel read as a docked
-sidebar, and inner elements kept their own radius so it still felt soft. *(That
-was the shipped look until 2026-08-09; the outer edge is now rounded at 16px
-again; see the note at the top of this section.)*
-
-> [!TIP]
-> **Parse the stylesheet with the real GTK engine before trusting a reload.** One
-> bad property discards the *entire* file (see the header of
-> `config/swaync/style.css`), so a radius edit that silently broke something else
-> would present as "the panel looks like a stock GTK dialog", not as an error.
-> The one-liner in that header returns `NONE` for the shipped file; `swaync-client
-> --reload-css` then confirms `CSS reload success: true`.
-
-### Margins: the panel is a sibling of the bar island, and both values are derived
-
-Squaring the corners removed the constraint that had pinned `margin-top` at 14,
-which freed the panel to sit where it belongs relative to the bar. It had been
-hanging **17px** below the island with the window's bright blue border line
-stranded in the gap. Both margins are now derived from the bar's own geometry in
-`config/waybar/config`; **re-derive them if that changes**:
-
-**Superseded 2026-08-09: the margins are now zero-ish, and that is the fix, not
-a regression.** The panel is aligned to the *tiled window*, edge for edge:
+The values in `config/swaync/config.json` follow from the gaps in
+`config/sway/config` and the margins in `config/waybar/config`. **Derive them again
+if those change.**
 
 | value | why |
 |---|---|
@@ -3366,127 +2764,34 @@ a regression.** The panel is aligned to the *tiled window*, edge for edge:
 `panel top y = usable_area.y + margin-top`, linear, no clamp.
 
 > [!WARNING]
-> **The old derivation on this page was arithmetically stale, and that is why
-> both panels sat low.** It read `panel top y = 47 + margin-top` (table 0→47,
-> 2→49 … 14→61) and picked 5 to land on y=52. The real zone is **52**: waybar's
-> exclusive zone is `height 40 + margin-top 6 + margin-bottom 6`, and the
-> **margin-bottom was the term left out**. So 5 landed the panel on y=57, five
-> pixels below the window. `sway-calendar` carried the identical error with the
-> identical cause (`GAP = 6`, comment claiming "waybar's 46px (height 40 +
-> margin-top 6)", landing on y=58); it is now `GAP = 0`.
->
 > **Measure the usable area; do not recompute it from the bar's parts.** The
-> exclusive zone includes *both* waybar margins, which is the term that keeps
-> getting dropped. Verified after the fix: window top, swaync top and calendar
-> top all read **y=52**, and swaync's last row is **y=1189**, the window's.
+> exclusive zone is `height 40 + margin-top 6 + margin-bottom 6` = **52**, and the
+> `margin-bottom` is easy to leave out. Window top, swaync top and the top of both
+> layer-shell panels (`GAP = 0`) all measured **y=52**.
 
 > [!WARNING]
-> **Do not reach for the margins to fix a corner artifact while any corner is
-> rounded.** `@panel` is 94% opaque and is what *hides* the window border, so
-> moving the panel off it restores the border to full strength. With `18px`
-> corners, `margin-right` 14/16/20 took the top-right corner from 11 cream pixels
-> to **60**, and `margin-bottom: 20` took the bottom-right from 3 to **60**.
-> Square the corner instead; then the margins are free for layout.
+> **Do not reach for the margins to fix a corner artifact.** `@panel` is 94% opaque
+> and is what *hides* the window border, so moving the panel off it shows the border
+> at full strength: with 18px corners, `margin-right` 14 to 20 took the top-right
+> corner from 11 bright pixels to **60**.
 
 ### The window border itself: `hide_edge_borders --i3 smart`
 
-Squaring the corners stopped the border *leaking through* the panel, but the
-border was still there: a bright `#89b4fa` frame around the whole screen,
-**2876 pixels along the top edge alone**, and against a panel whose outer edge was
-deliberately quiet it was the loudest thing on screen. It kept reading
-as an outline attached to the panel. `hide_edge_borders --i3 smart` in
-`config/sway/config` takes it to **0**, verified with the panel both open and
-closed, and `sway --validate` exits 0.
+Without it, a lone window has a bright `#89b4fa` frame around the whole screen.
+Measured live with `swaymsg`, which a `swaymsg reload` reverts:
 
-> [!IMPORTANT]
-> **This did NOT need a patched sway, and that was the first instinct.** Before
-> reaching for a source build, check whether a config directive already does it,
-> measured live with `swaymsg` (which applies at runtime and is reverted by
-> `swaymsg reload`, so it costs nothing to try):
->
-> | setting | border px, top / bottom / left |
-> |---|---|
-> | baseline | 2876 / 2876 / 2260 |
-> | `hide_edge_borders --i3 smart` | **0 / 0 / 0** |
-> | `default_border none` | 0 / 0 / 0 |
->
-> A fork would have meant carrying a fourth local build and re-patching it on
-> every upstream release, for what one directive does. **The one thing here that
-> genuinely cannot be done in config is rounding the window's own corners or
-> blurring behind it**: plain sway has neither at any setting, and that needs
-> **swayfx** (a fork, not a patch to sway). That is the only reason to build.
+| setting | border px, top / bottom / left |
+|---|---|
+| baseline | 2876 / 2876 / 2260 |
+| `hide_edge_borders --i3 smart` | **0 / 0 / 0** |
+| `default_border none` | 0 / 0 / 0 |
 
-⚠ **`--i3` matters**, and `smart_no_gaps` is the wrong value: it additionally
-requires gaps to be zero, and `gaps inner 8` / `outer 4` mean it would never
-trigger. What it costs is recorded at the directive itself: with one window per
-output on multi-monitor there is now no border anywhere, so it can no longer tell
-you which *screen* has focus. Chosen knowingly over the two alternatives below.
+⚠ **`--i3` matters**, and `smart_no_gaps` is the wrong value: it also requires gaps
+to be zero, so it would never trigger here. The cost: with one window per output
+there is no border anywhere, so it cannot tell you which *screen* has focus.
 
-Levers **not** taken, in case the call is ever revisited:
+Two alternatives, if that cue turns out to matter:
 
-- **Dim the border instead of hiding it**: recolor `client.focused`'s border
-  and indicator to a dark surface tone (`#313244`). Quiets the frame without
-  hiding anything, so the multi-monitor focus cue survives. This is the
-  non-destructive fallback if losing that cue turns out to matter.
-- **Match the indicator to the border**: `client.focused` indicator
-  `#f5e0dc` → `#89b4fa`. Was the minimal fix for the *corner tick* specifically,
-  back when the corners were still rounded; superseded by squaring them.
+- Recolor `client.focused`'s border and indicator to a dark surface tone
+  (`#313244`), which quiets the frame without hiding it.
 - `default_border none`: no borders in any layout, including while tiling.
-
-> [!CAUTION]
-> **Control the cursor position deliberately when screenshotting the bar, and
-> take shots BOTH ways.** Parking it away isolates the compositing question, but
-> it also removes the tooltip, i.e. the thing the user is actually complaining
-> about. Every diagnostic shot in this investigation was taken cursor-parked, so
-> the tooltip never appeared in any of them and got written off as a measurement
-> artifact rather than the defect. A shot that does not reproduce the user's view
-> is not evidence about the user's view. Park with
-> `swaymsg "seat - cursor set 960 600"`; reproduce with the cursor on the button.
-
-> [!CAUTION]
-> **`cursor set` does not reliably produce GTK `:hover` or a tooltip; walk the
-> pointer in with `cursor move`.** After waybar reloads on `SIGUSR2` its new
-> widgets do not pick up a pointer that has not moved since, so an absolute warp
-> lands the cursor on a button that never enters the hover state. This produced a
-> **false pass** on the tooltip fix: zero tooltip pixels, because no enter event
-> ever fired. The reliable recipe, and the proof it worked:
->
-> ```sh
-> swaymsg "seat - cursor set 1884 60"                       # below the target
-> for i in $(seq 7); do swaymsg "seat - cursor move 0 -5"; sleep 0.12; done
-> sleep 2.5                                                 # past the tooltip delay
-> ```
->
-> ⚠ **`cursor set` and `grim -g` DO NOT USE THE SAME COORDINATE SPACE, and the
-> numbers above are right; do not "correct" them.** `grim -g` takes GLOBAL
-> coordinates, so capturing the bar needs the output's offset (`0,120` here);
-> the cursor commands do NOT take that offset, so the bar is at y≈26 for them.
-> Adding the offset to a `cursor set` puts the pointer 120 px below the bar,
-> where it hovers nothing, and the failure is silent, because `cursor set`
-> still returns `success: true`. Cost real time here: it looked exactly like
-> "hover is broken", including on modules whose `:hover` had worked for months,
-> and briefly implicated `seat -` (which is fine; `seat -` and `seat seat0`
-> behave identically). Sweep y and watch for the reaction if in doubt.
->
-> **Always assert the hover state itself**, or you cannot tell "tooltip
-> suppressed" from "pointer never arrived": count waybar's blue `:hover`
-> underline inside the pill (y=34-41, `B > 120 and B > R + 40`). It must be
-> non-zero. Hovering a module with a *known-good* tooltip (the clock) is the
-> control that proves tooltips work at all in that session.
-
-> [!CAUTION]
-> **Do not measure this with an exact RGB match.** That is what produced a wrong
-> "artifact is gone" conclusion during this work. The panel's `box-shadow`
-> alpha-blends whatever is behind it, so counting pixels equal to exactly
-> `#89b4fa` reads **0** while the line is plainly on screen. Compare crops, or
-> match on hue/ratio, not equality. The check that finally worked was "warm
-> pixels in the corner box": `R > 150 and R > B` over x=1898-1913, y=58-95;
-> it separates the cream indicator from both the blue border and the panel.
-
-> [!TIP]
-> **`grim -g` coordinates are NOT screenshot coordinates.** `eDP-1` is at
-> **y=120** in the global space, so a region captured with `grim -g` is the
-> screenshot's y **+120**. Getting this wrong silently captures a different row
-> and looks like the panel moved between shots; it cost real time here. Take a
-> full-screen `grim` and crop in Python instead; check with
-> `swaymsg -t get_outputs`.

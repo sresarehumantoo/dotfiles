@@ -44,6 +44,12 @@ func TestResolvePkgs(t *testing.T) {
 			want: []string{"docker", "docker-buildx", "docker-compose"},
 		},
 		{
+			name: "pacman sway packages",
+			mgr:  "pacman",
+			pkgs: []string{"sway", "swaynag", "xwayland", "sway-notification-center", "mako-notifier", "poweralertd", "pipewire-bin", "network-manager-gnome", "gir1.2-gtklayershell-0.1", "python3-gi", "python3-gi-cairo"},
+			want: []string{"sway", "xorg-xwayland", "swaync", "mako", "pipewire", "network-manager-applet", "gtk-layer-shell", "python-gobject", "python-cairo"},
+		},
+		{
 			name: "empty input",
 			mgr:  "pacman",
 			pkgs: []string{},

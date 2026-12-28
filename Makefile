@@ -12,7 +12,7 @@ LOCAL_BIN  := $(HOME)/.local/bin
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build build-all test test-race lint fmt fmt-check ci check-decoupling e2e corplab \
+.PHONY: help build build-all test test-race test-sway lint fmt fmt-check ci check-decoupling e2e corplab \
         install uninstall install-bin uninstall-mcp clean
 
 help: ## Show this help
@@ -32,6 +32,9 @@ test: ## Run the test suite
 test-race: ## Run the test suite under the race detector
 	$(GO) test -race ./cmd/... ./internal/... ./tests/...
 
+test-sway: ## Test the Python helpers in config/sway (needs pytest)
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/sway
+
 lint: ## Run go vet
 	$(GO) vet ./cmd/... ./internal/... ./tests/...
 
@@ -47,7 +50,7 @@ fmt-check: ## Check formatting without modifying (same as CI)
 check-decoupling: ## Fail if site-specific content leaked into tracked files
 	./scripts/check-decoupling.sh
 
-ci: fmt-check lint check-decoupling build test test-race ## Run every check CI runs (fmt/vet/decoupling/build/test/race)
+ci: fmt-check lint check-decoupling build test test-race test-sway ## Run CI's Go job (fmt/vet/decoupling/build/test/race/sway)
 
 e2e: ## Run the end-to-end scenarios in Docker (slow; SCENARIO=sudo|bootstrap|bootstrap-packaged|deb-git|rootless|packaged|migration|bookworm for one, BASE=<image> for another Debian)
 	@for s in $(or $(SCENARIO),$(basename $(notdir $(wildcard scripts/e2e/scenarios/*.sh)))); do \

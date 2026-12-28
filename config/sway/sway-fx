@@ -32,7 +32,7 @@ set -uo pipefail
 # `sway_original_version` is the tell: SwayFX reports its own version in
 # `human_readable` (0.6) and the sway it is based on separately. Plain sway has
 # no such key. Do NOT key on `variant`, which is the string "sway" on BOTH.
-if ! swaymsg -t get_version 2>/dev/null | grep -q '"sway_original_version"'; then
+if [[ $(swaymsg -t get_version 2>/dev/null) != *'"sway_original_version"'* ]]; then
     exit 0
 fi
 
@@ -55,6 +55,9 @@ fx smart_corner_radius disable
 fx shadows enable
 fx shadow_blur_radius 20
 fx shadow_color '#00000066'
+# A lone window has no border, so its shadow is what tells the focused screen
+# apart from the others.
+fx shadow_inactive_color '#00000033'
 
 # ⚠ NOT `default_dim_inactive`. Tried and rejected: this desktop hides the
 # focused border entirely (`hide_edge_borders --i3 smart`), so dimming would
@@ -112,8 +115,8 @@ fx blur_xray disable
 # ── Animations (new in SwayFX 0.6) ─────────────────────────────────────────
 # ⚠ ONE KNOB. There is no easing curve and no per-effect control — this single
 # duration drives open/close, move/resize AND workspace switching. Do not go
-# looking for a bezier. 250 is upstream's recommendation.
-fx animation_duration_ms 250
+# looking for a bezier. 180 matches the panels' fades; upstream recommends 250.
+fx animation_duration_ms 180
 
 # ── Layer surfaces ─────────────────────────────────────────────────────────
 # Namespaces read LIVE from `swaymsg -t get_outputs` under SwayFX (which gains
@@ -171,7 +174,7 @@ fx layer_effects '"waybar"' '"blur enable; blur_ignore_transparent enable; corne
 # -5.94 across three regions) despite being completely different sizes. Off, it
 # is +0.00. The panels now cast their shadows from CSS, where the shape is the
 # actual panel: `.control-center` in config/swaync/style.css and `box.calendar`
-# in config/sway/sway-calendar.
+# in config/sway/panels/calendar_ui.py.
 #
 # ⚠ Those CSS shadows include a 0-offset halo that is load-bearing, not
 # decoration — it dims the few pixels outside the rounded corners where a
@@ -209,7 +212,7 @@ fx layer_effects '"swayosd"' '"blur enable; blur_ignore_transparent enable; corn
 # ⚠ SAME AS swaync ABOVE — read that comment. This surface spans the whole usable
 # area, so `corner_radius` rounds the screen (invisible) and `shadows` drew a
 # full-width band under the bar rather than around the calendar. Both now come
-# from `box.calendar` in config/sway/sway-calendar.
+# from `box.calendar` in config/sway/panels/calendar_ui.py.
 #
 # ⚠ BLUR IS OFF, AND IT HAD TO GO THE MOMENT THE PANEL GREW A CSS SHADOW. The
 # compositor blurs every not-fully-transparent pixel, so a soft `0 12px 36px`

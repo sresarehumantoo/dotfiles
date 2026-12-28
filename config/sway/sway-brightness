@@ -32,7 +32,7 @@ set -eu
 
 # Real hardware percent at user-scale zero. 5 rather than 1: measured on this
 # panel, 1% is not reliably distinguishable from off in a lit room, which
-# defeats the entire point. Duplicated as BRIGHTNESS_MIN in sway-controlcenter and
+# defeats the entire point. Duplicated as BRIGHTNESS_MIN in panels/backend.py and
 # as widget-config.backlight.min in config/swaync/config.json — change all
 # three together or the keys and the sliders disagree about where the bottom is.
 FLOOR=5
@@ -227,7 +227,7 @@ show_osd() {
 # move exactly one step regardless of how the real value rounds.
 #
 # The recorded real is the integrity check: if the hardware no longer matches
-# what we last wrote, something else changed it (the quickpanel, a lid event,
+# what we last wrote, something else changed it (the control center, a lid event,
 # another tool) and the remembered user value is stale, so it is re-derived.
 STATE="${XDG_RUNTIME_DIR:-/tmp}/sway-brightness.state"
 

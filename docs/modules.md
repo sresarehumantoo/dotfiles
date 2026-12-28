@@ -305,7 +305,7 @@ On a desktop this is usually invisible, because the display manager sources `~/.
 /home/owen/.cargo/bin:/opt/swayfx/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 ```
 
-with no `~/.local/bin`, which `~/.profile` prepends, so GDM never sourced it. Same root cause as the "GDM starts sway without a login shell" note in `config/waybar/config`, seen from the other side.
+with no `~/.local/bin`, which `~/.profile` prepends, so GDM never sourced it. This is also why `config/waybar/config` spells out `$HOME/.local/bin`.
 
 Under WSL it is never invisible: `wsl.exe` launches the login shell directly, so there is no session to inherit from. Everything in `~/.profile` silently failed to apply: `XDG_*`, `$HOME/bin` and `$HOME/go/bin` on `PATH`, the WSLg `XCURSOR_SIZE`/`GDK_SCALE` fixes (which are themselves WSL-only, so that block was dead exactly where it was needed), and the `~/.profile.local` hook where machine-local settings such as CA bundles live.
 
