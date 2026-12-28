@@ -31,7 +31,7 @@ button that no-ops. So the dependency set is declared as data in
 | Bar / notifications | `waybar` `sway-notification-center` `mako-notifier` `poweralertd` | the bar; the panel and bell; the documented fallback daemon; battery and charger notifications |
 | Status-area features | `swayosd` `pavucontrol` `playerctl` `pipewire-pulse` `wireplumber` | the on-screen volume/brightness overlay, the mixer on right-click, the mpris module and media keys |
 | Screenshots | `grim` `slurp` `wl-clipboard` `swappy` `wf-recorder` | `Print` / `Shift+Print` and the panel's two capture buttons; screenshot annotation; screen recording |
-| Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module (left-click opens `sway-controlcenter`); Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
+| Applets | `network-manager-gnome` `blueman` | **right**-clicking the network module; Bluetooth pairing. nm-applet is also NetworkManager's secret agent, so without it wifi password prompts never appear |
 | Calendar | `gir1.2-gtklayershell-0.1` | `sway-calendar` dies on import, and since waybar launches it from a click, the clock just silently does nothing |
 | Python helpers | `python3-gi` | `sway-calendar` and `sway-tray-filter` both die on import. The tray one takes the whole tray with it, so every app that hides itself on close becomes unreachable |
 | Cairo drawing | `python3-gi-cairo` | the wifi signal icons in `sway-controlcenter` are never drawn |
@@ -40,16 +40,20 @@ Two deliberate omissions: **no terminal** (`set $term ghostty`, which has its ow
 module and is not an apt package on Debian), and **no fonts** (the `fonts` module
 owns `IosevkaTerm`, which every stylesheet here names).
 
+On Arch, `swaynag` is part of `sway`, and `poweralertd` is only in the AUR.
+Neither counts as missing there. The install prints one line about `poweralertd`
+when it is absent.
+
 Presence is checked by probing for each package's **binary on `PATH`**, not by
 asking dpkg. A package query is per-distro and says nothing about a compositor
 built from source or installed to `/opt`, which is this machine's own case
-(`/opt/sway-next/bin`). What the configs require is that the command is
+(`/opt/swayfx/bin`). What the configs require is that the command is
 callable, so that is what gets tested. `dfinstall status` reports any gap after
 the module's link count:
 
 ```
 Installed (18)
-  ✓ sway             21/21  1 package(s) missing: pavucontrol
+  ✓ sway             23/23  1 package(s) missing: pavucontrol
 ```
 
 The same line names any patch missing from a program built into `/usr/local/bin`
@@ -95,6 +99,7 @@ strings, so a missing patch known by function name goes unreported there.
 | `config/sway/sway-controlcenter` | `~/.local/bin/sway-controlcenter` |
 | `config/sway/sway-tray-filter` | `~/.local/bin/sway-tray-filter` |
 | `config/sway/sway-bar-click` | `~/.local/bin/sway-bar-click` |
+| `config/sway/sway-network` | `~/.local/bin/sway-network` |
 
 The scripts are `chmod 0755` at the **source** before linking, because a
 symlink inherits its target's mode.
@@ -106,8 +111,8 @@ keep both readable side by side in `config/gtk/`.
 ⚠ **Not linked, and deliberately so:** `config/sway/swayfx-session` and
 `config/sway/swayfx.desktop`. They install to `/opt/swayfx/bin/` and
 `/usr/share/wayland-sessions/`, which need root and sit outside the dotfiles
-model; the recipe in *SwayFX — the effects build* copies them. Same
-arrangement as the three swayosd/swaync patches.
+model; `scripts/sway/build.sh swayfx` stages them with the build. The patches in
+`config/sway/` are not linked either.
 
 ## Manual steps the module deliberately does not do
 
@@ -292,43 +297,41 @@ re-adding percentages, note what each removal bought:
   which is the part you read at a glance.
 - **Network is icon-only.** The glyph is a signal-strength ramp; SSID, address
   and dBm are one hover away, and the picker is one click away (see
-  *The wifi picker*). Two modules share the job: waybar's `network`, pinned to
+  *The control center*). Two modules share the job: waybar's `network`, pinned to
   `wl*`, draws wifi and hides otherwise, and `custom/network`
   (`sway-network`, sysfs and `ip` only) draws a wired link and the offline
   glyph whenever wifi has no carrier. A wired machine with no wifi adapter, or
   a docked laptop with wifi off, shows the ethernet glyph whether
   NetworkManager or systemd-networkd manages the link.
-- **Battery keeps its percentage**, and the clock keeps the date. These are read
-  at rest rather than adjusted, so a number earns its place.
+- **Battery is icon-only** too. The percentage is in the tooltip and in the
+  swaync panel; see *The battery lives in two places*.
+- **The clock keeps the date**, which is read at rest rather than adjusted.
 
 Color is reserved to *mean* something: yellow and red are left free for warning
 and critical states, and nothing at rest competes with them: the focused
 workspace and the hover ring are a dark pigment plus a lit edge rather than a
-hue (see *Selection and hover*), and the clock is plain `@text`. An earlier scheme gave every module its own hue, and a red
-battery warning had to compete with five other colors.
+hue (see *The glass tint*), and the clock is plain `@text`.
 
 Modules that hide themselves entirely when idle: `privacy` (mic/camera/
-screenshare), `mpris`, `network#vpn`, and `tray`. An indicator that is always lit
+screenshare), `mpris`, `network#vpn`, `bluetooth` and `tray`. An indicator that is always lit
 is one you stop seeing.
 
 ## The tray, and the broker that makes it possible
 
-For a long time this bar had **no tray at all**, and the write-up in
-`config/waybar/config` defended that as a taste decision. It was not: it was one
-unfilterable icon, and the cost was much larger than the icon.
+The bar draws its tray through a small broker, `sway-tray-filter`, because one
+icon has to be kept out of it.
 
-### What the missing tray actually cost
+### Why a tray is needed
 
 An app that hides itself on close is **stranded** without a tray. Measured on
 Discord: its close button (`swaymsg '[app_id="discord"] kill'`, which is what the
 titlebar X sends) leaves **zero windows and a live process**. sway cannot help:
-the client unmapped its own toplevel, so there is nothing left in the tree for
-any `swaymsg` criteria to address, and no scratchpad trick reaches it. Calling
-`Activate` on its `StatusNotifierItem` (exactly what a tray left-click does)
-brought the window straight back. So the tray is not decoration here; it is the
-**entire recovery path** for Discord, Steam and KeePassXC.
+the client unmapped its own toplevel, so no `swaymsg` criteria can address it.
+Calling `Activate` on its `StatusNotifierItem`, which is what a tray left-click
+does, brought the window straight back. The tray is the only way back for
+Discord, Steam and KeePassXC.
 
-### Why the icon could not just be filtered
+### Why one icon has to go
 
 `nm-applet` publishes an item that is always `Active`:
 
@@ -336,31 +339,26 @@ brought the window straight back. So the tray is not decoration here; it is the
 Id 'nm-applet'   Status 'Active'   Category 'SystemServices'   IconName 'nm-signal-75'
 ```
 
-and it does so with `--indicator` dropped **and** with
-`gsettings set org.gnome.nm-applet show-applet false`; both retested 2026-08-12,
-neither suppresses it. It also cannot simply be stopped: nm-applet is
-NetworkManager's **secret agent** on this box, the thing that prompts for a wifi
-password on a new network, and it does that over D-Bus whether or not an icon is
-on screen. And waybar cannot drop it either: `man waybar-tray` (0.12.0) lists
-only `icon-size`, `spacing`, `show-passive-items`, `reverse-direction`, `expand`
-and `on-update`. The `ignore-list` people remember belongs to `wlr/taskbar`.
-`show-passive-items` is no help against an item that is `Active`.
+It repeats what the `network` module already shows, and it keeps the
+self-hiding pill open for good. Neither dropping `--indicator` nor
+`gsettings set org.gnome.nm-applet show-applet false` suppresses it (retested
+2026-08-12). The process has to keep running, because it is NetworkManager's
+**secret agent** here: it prompts for a wifi password on a new network, with or
+without an icon.
 
-Which left it duplicating the `network` module's own essid + strength readout,
-permanently, in a bar that had every other number deliberately removed.
+waybar 0.12.0, which trixie ships, cannot drop an item, and `show-passive-items`
+does not help against one that is `Active`. **waybar 0.16.0 can**: its tray has an
+`ignore-list` that matches on bus name, category, icon name, id or title. The
+script predates that. It works with either version, and the watcher it owns
+survives a restart of the bar.
 
 ### `sway-tray-filter`: own the watcher, not the bar
 
 The tray protocol has three roles: **items** (apps), a **host** (waybar, which
 draws them) and a **watcher**, a single session-wide broker owning the bus name
 `org.kde.StatusNotifierWatcher`. `config/sway/sway-tray-filter` is that watcher,
-minus nm-applet. waybar is stock.
-
-> [!IMPORTANT]
-> **waybar does not insist on being the watcher, and this was measured, not
-> assumed.** With the script holding the name, waybar came up and registered
-> against it as a plain host (`RegisterStatusNotifierHost` → `/StatusNotifierHost/0`)
-> and drew whatever list it was handed.
+minus nm-applet. waybar does not insist on being the watcher: with the script
+holding the name, it registered as a plain host and drew the list it was handed.
 
 **The name flags are load-bearing.** sway forks its `exec` lines asynchronously,
 so there is no way to make the script reach the bus before waybar. That race is
@@ -374,8 +372,7 @@ back at any point and waybar re-syncs from the new owner.
 > restarted waybar take the name back and silently restore nm-applet's icon. Not
 > requesting it also makes a second copy harmless: the bus puts it `IN_QUEUE`, it
 > sees it is not the owner and exits 0, which is what makes `exec_always` safe
-> with no pidfile, the same outcome as the pidfile guards in `sway-calendar` and
-> `sway-workspaces`, for free. The failure mode is deliberately soft: if the
+> with no pidfile. The failure is soft: if the
 > process dies, waybar's own queued request makes it owner again and the tray
 > comes back **unfiltered** rather than not at all.
 
@@ -406,8 +403,7 @@ busctl --user get-property org.kde.StatusNotifierWatcher \
 ```
 
 `--ignore ID` (repeatable) replaces the default list, which is just `nm-applet`.
-`blueman-applet` registers no item at all (also measured), so it was never in
-the tray and nothing changed for it.
+`blueman-applet` registers no item at all (also measured).
 
 ### Where it sits, and what CSS can and cannot do to it
 
@@ -420,40 +416,24 @@ are aim targets that should not shuffle sideways every time an `mpris` track
 title changes.
 
 > [!WARNING]
-> **Padding goes on the item's *child*, not on the item, and the difference is
-> the whole shape of the hover ring.** waybar wraps each item in a `GtkEventBox`,
-> and an EventBox ignores the CSS box model when it asks for its size: measured,
-> `padding` **and** `min-width` on `#tray > *` move nothing at all (`min-width:
-> 26px` against an 18px logo left the pitch at icon-size + spacing, unchanged).
-> The obvious conclusion (that the box is therefore stuck at the icon's size)
-> is **wrong**: padding on the child inside it (`#tray > * > *`) *is* honored and
-> the EventBox grows with it. That is the only way to get air between the logo
-> and the ring. A non-inset shadow is not an alternative: waybar gives each item
+> **Padding goes on the item's *child*, not on the item.** waybar wraps each item
+> in a `GtkEventBox`, which ignores the CSS box model when it asks for its size:
+> `padding` and `min-width` on `#tray > *` move nothing. Padding on the child
+> (`#tray > * > *`) is honored, and the EventBox grows with it. Without it the
+> hover ring collapses to a narrow tall oval that clips the logo's sides, which
+> looks like a radius problem. A non-inset shadow is no alternative: each item has
 > its own `GdkWindow`, so anything drawn outside the allocation is clipped.
 
-The symptom of getting that wrong is specific and worth recognizing: **the ring
-collapses to a narrow tall oval that clips the logo's sides**, against the
-generous rounded rect every module chip lights. It reads as a radius problem and
-is not one.
-
 Settled geometry, all measured: `icon-size 18` + `padding: 0 7px` on the child
-puts each item at **32px**, one pixel off the status chips' 31, so the two rings
-read as the same object; `spacing: 1` then gives a **33.0px pitch**, matching the
-status cluster's 32.5–33.5 exactly. `#tray` itself takes `padding: 0`, overriding
-the shared chip rule's `0 9px`: once each item carries its own 7px that is pure
-surplus at the ends of the row, and it had pushed the gap between the last module
-chip and the first icon to 39px against everything else's 33 (0 brings it to
-34.0). Radius is **12**, matching the chips; at 9 it read as a tighter, different
-shape beside them.
+puts each item at **32px**, one pixel off the status chips' 31, and `spacing: 1`
+gives a **33.0px pitch**, matching the status cluster's 32.5 to 33.5. `#tray`
+itself takes `padding: 0`, overriding the shared chip rule's `0 9px`, which would
+only add a gap at the ends of the row. The radius is **12**, as on the chips.
 
-Hovering lights a hairline ring and moves nothing: **ring only, no dwell
-bloom**. Now that padding here is live that is a rule rather than a limitation:
-the icons are a row, and growing one would shove its neighbors, which is the
-bar-glitching effect the status chips were rebuilt to avoid (their bloom is
-affordable only because it comes out of a margin they already reserve).
-`needs-attention` gets a red ring borrowing the workspace chips' urgent language;
-`-gtk-icon-effect: highlight` was the old treatment and is far too quiet to
-interrupt, since it brightens a logo that is already bright.
+Hovering lights a hairline ring and moves nothing: the icons are a row, and
+growing one would shove its neighbors. `needs-attention` gets a red ring;
+`-gtk-icon-effect: highlight` is too quiet, since it brightens a logo that is
+already bright.
 
 These are the only widgets in the bar whose artwork is not ours: app-supplied
 logos, usually a raw pixmap rather than a themed icon name (Discord's `IconName`
@@ -468,46 +448,27 @@ wifi, Bluetooth, sound and brightness in one layer-shell panel. Left-click the
 bar's network *or* volume glyph, use `$mod+i`, or press the control center's wifi
 or Bluetooth button.
 
-⚠ **Windows 11 and macOS both settle on TWO surfaces**, not one: a control
-surface carrying the toggles, sliders and device lists, and a notification
-surface. This is the first; swaync is the second. Before this the desktop had
-four overlapping panels, and the third of them, `sway-quickpanel`, is **retired**;
-its volume and brightness sliders duplicated swaync's, and they are a section
-here now. `modules/sway.go`'s `swayLegacyScripts` removes its stale symlink,
-because `Links()` only describes what should exist and would otherwise never
-mention a link that dropped out of the set.
+There are two surfaces, as on Windows 11 and macOS: this one for controls, with
+the toggles, sliders and device lists, and swaync for notifications. It replaced
+`sway-quickpanel`, whose old link `swayLegacyScripts` in `internal/modules/sway.go`
+removes.
 
-It closed three gaps, each of which meant leaving the desktop's own surfaces:
+What it is for:
 
-- **Joining a wifi network** meant `nm-connection-editor`, which is a connection
-  *editor*: it lists saved profiles rather than what is around you, and joining
-  something new takes a dialog and six fields. nm-applet's own menu was not an
-  option either: its icon is filtered out of the tray on purpose (see *The
-  tray*), and the menu hangs off that icon.
-- **Switching audio output** meant pavucontrol. On a docked laptop that is a
-  daily action; this box has four sinks, the speaker and three HDMI/DP outputs.
-- **Volume and brightness** had their own panel.
+- **Joining a wifi network.** `nm-connection-editor` is an *editor*: it lists
+  saved profiles rather than what is around you. nm-applet's menu hangs off the
+  icon that the tray filter hides.
+- **Switching audio output**, which on a docked laptop is a daily action.
+- **Volume and brightness.**
 
-### Left-click, and what moved to make room
-
-Left-click on the network or volume glyph opens this panel; swaync moved to
-**middle**-click on those two modules. `$mod+i` is the keyboard route.
-
-This reverses an earlier decision, and the reason it reversed is worth keeping.
-The old rule sent every readout to swaync on the grounds that a *predictable*
-destination beats a well-chosen one, and that was right while swaync was the only
-panel there was. Once `sway-controlcenter` could actually drive the radio and the
-sinks, the calculus changed: clicking the speaker and getting a notification list
-is the surprising outcome, not the consistent one. Windows 11 and macOS both
-answer that click with the mini menu, in place.
-
-The rule did not go away, it changed axis; see *One destination*, below.
+### Which click opens it
 
     network     left -> here   middle -> swaync   right -> nm-connection-editor
     pulseaudio  left -> here   middle -> swaync   right -> pavucontrol
     bluetooth   left -> here   middle -> swaync   right -> blueman-manager
 
-⚠ **`$mod+n` was already the control center**, which is why the key is `i`.
+`$mod+i` is the keyboard route, because `$mod+n` is swaync. The rule behind the
+clicks is in *One destination*, below.
 
 ### It talks to NetworkManager over D-Bus, not through `nmcli`
 
