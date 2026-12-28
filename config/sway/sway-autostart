@@ -57,11 +57,17 @@ keep_idle() {
     rm -f "$SWAYSOCK.idle"
 }
 
+# A login without a reboot reuses the last session's SWAYSOCK, so a portal older
+# than the socket is left over even though the name matches.
+newer_than() {
+    [ "$(ps -o etimes= -p "$1")" -le $(($(date +%s) - $(stat -c %Y "$2"))) ] 2>/dev/null
+}
+
 portals_in_use() {
     for pid in $(pgrep -x xdg-desktop-por); do
         sock=$(swaysock_of "$pid")
         case $sock in
-        "$XDG_RUNTIME_DIR"/*) session_alive "$sock" && return ;;
+        "$XDG_RUNTIME_DIR"/*) session_alive "$sock" && newer_than "$pid" "$sock" && return ;;
         esac
     done
     return 1
@@ -80,10 +86,9 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 if ! portals_in_use; then
     timeout 3 systemctl --user stop xdg-desktop-portal.service 'xdg-desktop-portal-*.service' ||
         systemctl --user kill -s KILL xdg-desktop-portal.service 'xdg-desktop-portal-*.service'
-    systemctl --user reset-failed 'xdg-desktop-portal*'
 fi
 
-# A compositor crash leaves waybar at its start limit, and systemd would refuse
-# to start it in the next session.
-systemctl --user reset-failed waybar.service
+# Without a compositor these restart until they hit their start limit, and systemd
+# would refuse to start them in the next session.
+systemctl --user reset-failed waybar.service 'xdg-desktop-portal*'
 systemctl --user reload-or-restart waybar.service

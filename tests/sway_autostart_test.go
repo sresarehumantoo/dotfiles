@@ -36,7 +36,7 @@ case $* in *" stop "*) [ -z "$STUCK" ] || exec /bin/sleep 20 ;; esac`,
 		}),
 		home: t.TempDir(),
 	}
-	for _, tool := range []string{"cat", "dirname", "flock", "grep", "pgrep", "readlink", "rm", "sed", "sleep", "timeout", "tr"} {
+	for _, tool := range []string{"cat", "date", "dirname", "flock", "grep", "pgrep", "ps", "readlink", "rm", "sed", "sleep", "stat", "timeout", "tr"} {
 		real, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skip(err)
@@ -320,8 +320,7 @@ func TestSessionStartOrder(t *testing.T) {
 		"dbus-update --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway",
 		"--user stop xdg-desktop-portal.service xdg-desktop-portal-*.service",
 		kill,
-		"--user reset-failed xdg-desktop-portal*",
-		"--user reset-failed waybar.service",
+		"--user reset-failed waybar.service xdg-desktop-portal*",
 		"--user reload-or-restart waybar.service",
 	}
 	check := func(name string, skip []string, env ...string) {
@@ -347,10 +346,18 @@ func TestSessionStartOrder(t *testing.T) {
 	}
 	check("login", []string{kill})
 
+	// The user manager keeps SWAYSOCK, and sway takes the name if it is free.
+	s.run("xdg-desktop-por &")
+	time.Sleep(2100 * time.Millisecond)
+	s.crash()
+	s.ended()
+	s = h.compositor(t, "a", "wayland-1")
+	check("login with the last session's socket name", []string{kill})
+
 	other := h.compositor(t, "b", "wayland-2")
 	other.run("xdg-desktop-por &")
 	time.Sleep(200 * time.Millisecond)
-	check("a portal of a live session", steps[2:5])
+	check("a portal of a live session", steps[2:4])
 }
 
 func TestAutostartUsesTheConfiguredLock(t *testing.T) {
