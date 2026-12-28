@@ -32,7 +32,7 @@ set -uo pipefail
 # `sway_original_version` is the tell: SwayFX reports its own version in
 # `human_readable` (0.6) and the sway it is based on separately. Plain sway has
 # no such key. Do NOT key on `variant`, which is the string "sway" on BOTH.
-if ! swaymsg -t get_version 2>/dev/null | grep -q '"sway_original_version"'; then
+if [[ $(swaymsg -t get_version 2>/dev/null) != *'"sway_original_version"'* ]]; then
     exit 0
 fi
 
