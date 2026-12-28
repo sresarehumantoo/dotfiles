@@ -1,5 +1,4 @@
 import fcntl
-import json
 import os
 import re
 from types import SimpleNamespace
@@ -38,6 +37,7 @@ class FakeSway:
         self.rule = None
         self.answers = True
         self.queries_until_no_output = None
+        self.commands_until_killed = None
         self.raised = []        # floating windows, bottom to top
 
     def open(self, cid, ws=None, floating=False):
@@ -110,6 +110,11 @@ class FakeSway:
     def __call__(self, *args, parse=True):
         if not self.answers:
             return None
+        if self.commands_until_killed is not None and args[0] != "-t":
+            if self.commands_until_killed == 0:
+                self.commands_until_killed = None
+                raise SystemExit(0)
+            self.commands_until_killed -= 1
         reply = self._reply(*args)
         if args[0] == "-t" and self.queries_until_no_output:
             self.queries_until_no_output -= 1
@@ -121,6 +126,8 @@ class FakeSway:
                 return []
             return [{"name": n, "focused": n == self.workspace, "visible": n == self.workspace,
                      "rect": dict(AREA)} for n in ("1", "2")]
+        if args[:2] == ("-t", "get_version"):
+            return {"variant": "sway"}
         if args[:2] == ("-t", "get_config"):
             return {"config": CONFIG}
         if args[:2] == ("-t", "get_tree"):
@@ -184,16 +191,18 @@ def sway(monocle, monkeypatch):
 
 @pytest.fixture
 def serve(monocle, monkeypatch):
-    """Run the daemon over a list of events; a callable changes the fake between two of them."""
+    """Run the daemon over a list of events. A callable changes the fake between two of
+    them, and a list holds events that arrive together."""
     def run(*steps):
-        def stdout():
+        def batches(_):
             for step in steps:
                 if callable(step):
                     step()
                 else:
-                    yield json.dumps(step) + "\n"
+                    yield step if isinstance(step, list) else [step]
+        monkeypatch.setattr(monocle, "batches", batches)
         monkeypatch.setattr(monocle, "subprocess", SimpleNamespace(
-            PIPE=-1, Popen=lambda *a, **k: SimpleNamespace(stdout=stdout())))
+            PIPE=-1, Popen=lambda *a, **k: SimpleNamespace(stdout=None)))
         return monocle.serve()
     return run
 
@@ -202,8 +211,13 @@ def window(change, cid):
     return {"change": change, "container": {"id": cid}}
 
 
+def key(command):
+    return {"change": "run", "binding": {"command": command}}
+
+
 def shadowed(sway):
-    return all(command.startswith("exec ") for command in sway.binds.values())
+    return sway.binds == {keys: f"nop sway-monocle {command}"
+                          for keys, command in CONFIG_BINDS.items()}
 
 
 def test_config_bindings_expands_variables_and_skips_flagged_lines(monocle, sway):
@@ -317,9 +331,11 @@ def test_window_opening_on_another_workspace_is_ignored(monocle, sway, serve):
 def test_reload_reinstalls_the_shadow_bindings(monocle, sway, serve):
     sway.open(1)
     sway.open(2)
-    serve(lambda: monocle.enable("1"),
-          lambda: sway.binds.update(CONFIG_BINDS), {"change": "reload"})
-    assert shadowed(sway)
+    seen = []
+    serve(lambda: monocle.enable("1"), lambda: seen.append(shadowed(sway)),
+          lambda: sway.binds.update(CONFIG_BINDS), {"change": "reload"},
+          lambda: seen.append(shadowed(sway)))
+    assert seen == [True, True]
 
 
 def test_reload_without_monocle_leaves_the_bindings_alone(sway, serve):
@@ -332,7 +348,7 @@ def test_bindings_go_to_the_default_mode_while_another_is_active(monocle, sway):
     sway.open(2)
     sway.mode = "passthrough"
     monocle.enable("1")
-    assert shadowed(sway)
+    assert all(command.startswith("exec ") for command in sway.binds.values())
     assert sway.modes["passthrough"] == {}
     monocle.disable("1")
     assert sway.binds == CONFIG_BINDS
@@ -395,19 +411,12 @@ def test_window_moved_out_goes_back_to_tiling(monocle, sway, serve):
     assert monocle.read_state()["1"]["order"] == [1, 3]
 
 
-def test_focus_event_from_an_earlier_step_does_not_undo_a_later_one(monocle, sway, serve):
+def test_step_continues_from_the_window_the_user_focused(monocle, sway, serve):
     for cid in (1, 2, 3):
         sway.open(cid)
-
-    def second_step_recorded_but_not_focused_yet():
-        sway.focus = 1
-        state = monocle.read_state()
-        state["1"]["shown"] = 2
-        monocle.write_state(state)
-
-    serve(lambda: monocle.enable("1"), second_step_recorded_but_not_focused_yet,
-          window("focus", 1))
-    assert monocle.read_state()["1"]["shown"] == 2
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1), window("focus", 1))
+    monocle.step("right")
+    assert sway.focus == 2
 
 
 def test_output_change_does_not_pull_windows_off_a_hidden_workspace(monocle, sway, serve):
@@ -434,7 +443,7 @@ def test_losing_every_output_keeps_monocle(monocle, sway, serve, queries):
     assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
     assert sway.floating() == {1, 2}
     assert sway.rect(2) == AREA
-    assert shadowed(sway)
+    assert sway.binds != CONFIG_BINDS
 
 
 @pytest.mark.parametrize("noticed", [True, False])
@@ -492,7 +501,7 @@ def test_unanswered_queries_keep_monocle(monocle, sway, serve):
           {"change": "unspecified"}, window("focus", 2), lambda: setattr(sway, "answers", True),
           window("focus", 2))
     assert monocle.read_state() == {"1": {"order": [1, 2], "shown": 2}}
-    assert shadowed(sway)
+    assert sway.binds != CONFIG_BINDS
 
 
 def test_leaving_keeps_the_focus_on_the_shown_window(monocle, sway):
@@ -523,6 +532,131 @@ def test_second_daemon_exits_and_leaves_the_state_alone(monocle, sway, serve):
         assert serve() == 0
         assert open(held.name).read() == "123"
     assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_daemon_runs_the_command_a_shadow_key_carries(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"),
+          key("nop sway-monocle focus right"), key("nop sway-monocle focus right"),
+          key("exec something else"), key("nop sway-monocle move left"))
+    assert sway.focus == 2
+    assert monocle.read_state()["1"] == {"order": [2, 1, 3], "shown": 2}
+
+
+def test_shadow_key_outside_monocle_does_what_the_config_says(monocle, sway, serve):
+    serve(key("nop sway-monocle focus left"))
+    assert "focus left" in sway.commands
+
+
+def test_client_leaves_the_work_to_a_running_daemon(monocle, sway, serve, monkeypatch):
+    sway.open(1)
+    sway.open(2)
+    monkeypatch.setattr(monocle.sys, "argv", ["sway-monocle", "toggle"])
+    sent = []
+
+    def client():
+        monocle.main()
+        sent.extend(c for c in sway.commands if "send_tick" in c)
+        assert monocle.read_state() == {}
+
+    serve(client, {"first": False, "payload": "sway-monocle toggle"})
+    assert sent == ["-t send_tick sway-monocle toggle"]
+    assert monocle.read_state()["1"]["order"] == [1, 2]
+
+
+def test_batches_hold_everything_that_has_arrived(monocle):
+    read, write = os.pipe()
+    with open(read, "rb") as stream:
+        batches = monocle.batches(stream)
+        os.write(write, b'{"change": "new"}\n{"change": "focus"}\n{"chan')
+        assert next(batches) == [{"change": "new"}, {"change": "focus"}]
+        os.write(write, b'ge": "close"}\n')
+        os.close(write)
+        assert list(batches) == [[{"change": "close"}]]
+
+
+def test_held_key_catches_up_in_one_step(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    focused = []
+    serve(lambda: monocle.enable("1"), sway.commands.clear,
+          [key("nop sway-monocle focus right"), window("focus", 3)] * 5,
+          lambda: focused.extend(c for c in sway.commands if c.endswith("focus")))
+    assert focused == ["[con_id=2] focus"]
+    assert monocle.read_state()["1"]["shown"] == 2
+
+
+def test_step_continues_from_a_window_focused_in_the_same_batch(monocle, sway, serve):
+    for cid in (1, 2, 3):
+        sway.open(cid)
+    serve(lambda: monocle.enable("1"), lambda: sway.visit("1", 1),
+          [window("focus", 1), key("nop sway-monocle focus right")])
+    assert sway.focus == 2
+
+
+@pytest.mark.parametrize("commands", range(16))
+@pytest.mark.parametrize("command", ["on", "off"])
+def test_daemon_stopped_half_way_leaves_keys_and_state_that_work(
+        monocle, sway, serve, command, commands):
+    sway.open(1)
+    sway.open(2)
+    try:
+        serve(lambda: command == "off" and monocle.enable("1"),
+              lambda: setattr(sway, "commands_until_killed", commands),
+              {"payload": f"sway-monocle {command}"},
+              lambda: setattr(sway, "commands_until_killed", None))
+    except SystemExit:
+        pass
+    sway.commands_until_killed = None
+    assert not any(bind.startswith("nop") for bind in sway.binds.values())
+    if monocle.read_state():
+        monocle.run("off")
+    assert sway.floating() == set()
+    assert sway.binds == CONFIG_BINDS
+
+
+@pytest.mark.parametrize("commands", range(16))
+@pytest.mark.parametrize("command", ["enable", "disable"])
+def test_restart_finishes_what_a_killed_daemon_was_doing(
+        monocle, sway, serve, command, commands):
+    sway.open(1)
+    sway.open(2)
+    if command == "disable":
+        monocle.enable("1")
+    sway.commands_until_killed = commands
+    try:
+        getattr(monocle, command)("1")
+    except SystemExit:
+        pass
+    sway.commands_until_killed = None
+    serve()
+    assert (monocle.read_state(), sway.floating()) == ({}, set())
+    assert sway.binds == CONFIG_BINDS
+
+
+def test_server_asks_for_a_restart_only_while_sway_runs(sway, serve):
+    assert serve() == 1
+    assert serve(lambda: setattr(sway, "answers", False)) == 0
+
+
+def test_client_does_the_work_itself_without_a_daemon(monocle, sway, monkeypatch):
+    sway.open(1)
+    sway.open(2)
+    for args, focus in ((["on"], 2), (["focus", "right"], 1), (["off"], 1)):
+        monkeypatch.setattr(monocle.sys, "argv", ["sway-monocle", *args])
+        assert monocle.main() == 0
+        assert sway.focus == focus
+    assert sway.floating() == set()
+    assert sway.binds == CONFIG_BINDS
+
+
+def test_stopping_daemon_leaves_keys_that_start_the_client(monocle, sway, serve):
+    sway.open(1)
+    sway.open(2)
+    serve(lambda: monocle.enable("1"))
+    assert sway.binds == {keys: f"exec {monocle.self_path()} {command}"
+                          for keys, command in CONFIG_BINDS.items()}
 
 
 def test_sessions_sharing_a_runtime_dir_each_have_a_daemon_and_a_state(
