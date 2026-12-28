@@ -2133,20 +2133,15 @@ noise in the bar, and the exact value is one predictable click away. It is
 also in the bar's tooltip (capacity · time-to · watts).
 
 > [!IMPORTANT]
-> **The glyph ramp has ELEVEN entries and the count is the whole point.**
-> waybar buckets `format-icons` by percentage at `100/len`. With the five icons
-> that used to be there the buckets were `[0-19][20-39][40-59][60-79][80-100]`,
-> so **everything from 80% up drew the full battery**: at 85% the glyph
-> claimed a full charge. Eleven gives ~9% buckets: 85% lands on `battery_90`,
-> only 91-100% draws full, and 0-9% gets the empty outline. Check codepoints
-> against the installed font's cmap before adding any; all eleven were verified
-> present.
+> **The glyph ramp has ELEVEN entries, and the count matters.** waybar divides
+> 0 to 100 evenly over `format-icons`, so with six icons or fewer 85% already draws
+> a full battery. With eleven, 85% lands on `battery_90` and only 91 to 100% draws
+> full. Check codepoints against the installed font's cmap before adding any. The
+> `charging` list needs the same length, and the fallback list must be named
+> `default`: with any other name no icon is drawn, and no error is shown.
 
 The panel-side readout is part of `config/sway/swaync-system-stats.patch`.
-⚠ **swaync cannot do this natively**: its widget list has no battery, and the
-`label` widget is static text (`update-command` exists in the binary but
-belongs to buttons-grid *toggles*, setting their active state). Extending the
-local patch was the only route, so **a swaync reinstall from the Debian package
+swaync has no battery widget, so **a swaync reinstall from the Debian package
 removes the percentage entirely**; put `{capacity}%` back in the bar's format
 until the patch is rebuilt.
 
@@ -2160,91 +2155,43 @@ same reason. `battery-path` overrides the heuristic.
 the widget from `(pct/10)-1`), so **they must be kept in step**; verified
 agreeing at 40%.
 
-⚠ `interval` is not optional. See *Two bar modules poll* above: battery
-defaulted to 60s, which meant plugging in took up to a minute to show.
+⚠ `interval` is not optional; see *Two bar modules poll* above.
 
 ## The glass tint, and where the accent went
 
-**Four surfaces share one material now**: the bar, the swaync control center,
-`sway-calendar` and the fuzzel launcher. They are all a dark pigment
-(`#11111b`) plus a lit hairline, and **none of them carries an accent hue in a
-resting state**. Before this the panel was on blue-gray `@surface0` tiles, the
-calendar on a flat `#1e1e2e` with a solid `#89b4fa` "today", and fuzzel on
-Catppuccin surfaces with a blue match color: three different materials
-sitting next to each other.
-
-**As of 2026-08-09 they also share one corner radius: 16px.** fuzzel's
-`radius=16` and the waybar pills already had it; `sway-calendar` had *no*
-`border-radius` at all (square body hanging under a rounded clock pill) and the
-swaync panel was deliberately squared to fix a corner artifact that has since
-stopped firing. Both are now 16px, so the family is consistent in pigment, edge
-*and* silhouette.
+**Four surfaces share one material**: the bar, the swaync control center, the two
+layer-shell panels and the fuzzel launcher. They are all a dark pigment
+(`#0b0b11`) plus a lit hairline, all have a corner radius of 16px, and **none of
+them carries an accent hue in a resting state**.
 
 > [!CAUTION]
-> **On both panels, rounding AND shadow must come from CSS: the compositor
-> applies both to the layer SURFACE, and neither surface is the size of the panel
-> it draws.** The calendar's spans the whole usable area so click-outside can
-> dismiss it; swaync's is likewise much larger.
+> **On the panels and on swaync's surfaces, rounding AND shadow must come from
+> CSS.** The compositor applies both to the layer SURFACE, and that is larger than
+> the panel drawn in it: the panels span the whole usable area, so that a click
+> outside can close them.
 >
-> `corner_radius` is merely inert: it rounds something invisible (proven by
-> elimination: the swaync panel measured square while its namespace carried
-> `corner_radius 12`).
+> - `corner_radius` in `sway-fx` rounds something invisible there.
+> - `shadows` drew a ~10px **full-width dark band under the bar**.
+> - The surface for popups is 400px wide and the bubble 380, inset by
+>   `margin: 8px 10px 0 10px`. A compositor shadow there is a ghost outline, larger
+>   than the bubble and with a gap around it.
 >
-> **`shadows` was actively wrong.** It drew the shadow around the *surface*, so
-> it landed as a ~10px **full-width dark band under the bar**, in the gap between
-> waybar and the window, very obvious on an empty workspace. The giveaway was
-> that both panels darkened that band by the *identical* amount (−8.30 / −9.01 /
-> −5.94 across three regions) despite being completely different sizes; a panel's
-> own shadow cannot do that. `shadows disable` on both namespaces takes it to
-> **+0.00**, and the panels now cast from `box-shadow` in CSS, where the shape is
-> the real panel.
+> ⚠ The CSS shadows carry a **0-offset halo that is load-bearing**: it dims the
+> few pixels outside the rounded corners, where the focused window's border would
+> show. Without it the bottom-right corner went from 1 bright pixel (peak 104) to
+> 4 (peak 130).
 >
-> ⚠ Those CSS shadows carry a **0-offset halo that is load-bearing**: it dims the
-> few pixels outside the rounded corners where a cut-out would otherwise expose
-> the focused window's border. Removing the compositor shadow without adding it
-> took the bottom-right corner from 0 leaked pixels to 4 (peak 130); with it, 1
-> (peak 104).
->
-> ⚠ **Adding that CSS shadow is what forced the calendar's blur off.** The
-> compositor blurs every not-fully-transparent pixel, so a soft `0 12px 36px`
-> shadow hands it a ~36px ring of them and the blur region grows to the shadow's
-> whole extent: measured, the wallpaper for ~40px around the calendar went
-> visibly out of focus. Nothing is lost at 0.94 opacity; this is the same trade
-> already made for swaync, and the same mechanism as the bar's pills.
->
-> ⚠ **`swaync-notification-window` HAS THE SAME BUG, and this section said the
-> opposite for months.** The old claim (surface sized to the notification,
-> measured −0.00, so it keeps `shadows enable`) rested on a measurement that
-> answered a *different* question. It looked for the full-width band under the
-> bar that the other two panels drew, and this surface is far too small to reach
-> that band; −0.00 there says nothing about the surface's own outline. **A
-> surface-shaped artifact does not have to be full-width to be one.**
->
-> The surface is `notification-window-width` = **400px**; the bubble is **380**,
-> inset by `.notification`'s own `margin: 8px 10px 0 10px`. So the compositor
-> traced a rounded rect **10px wider on the left and 8px taller** than the
-> bubble, at **radius 12** against the bubble's **14**: a ghost outline with a
-> transparent gap between it and the thing it was supposed to be attached to.
-> That is exactly how it reads on screen: *an outline larger than the bubble.*
->
-> Measured on a live notification (surface `400x81` at `1520,52` output-local,
-> compositor shadow on vs off, baseline retaken in the same run): the halo
-> darkened **x1505..1520 by up to −7.4** luminance while the bubble's own left
-> edge is at **x1530**, and reached **14px above** the surface top.
->
-> `shadows disable` there too. The CSS pair on `.notification` then carries the
-> lift, and it being clipped at the surface edge does not matter: the step across
-> the clip measures **1.1** luminance (−1.13 just inside, 0.00 just outside),
-> and the shadow rises to **−2.3** where it meets the bubble, which is where a
-> shadow should be strongest anyway.
+> ⚠ A CSS shadow rules out blur on the same surface: the compositor blurs the whole
+> shadow, and the wallpaper for ~40px around the calendar went out of focus. At
+> 0.94 opacity nothing is lost.
 
 ### The layers, and why the numbers differ
 
 | surface | value | why |
 |---|---|---|
-| `window#waybar` (the strip) | `#11111b` @ **0.32** | ties the three pills into one piece of glass |
-| bar pills | `#11111b` @ **0.60** | eased once the strip carried part of the job |
-| swaync / calendar / fuzzel | `#11111b` @ **~0.94** | **not blurred**; see below |
+| `window#waybar` (the strip) | `#0b0b11` @ **0.32** | ties the three pills into one piece of glass |
+| bar pills | `#0b0b11` @ **0.60** | blurred, so a low alpha reads as glass |
+| swaync / panels / fuzzel | `#0b0b11` @ **0.90 to 0.94** | **not blurred**; see below |
 
 > [!IMPORTANT]
 > **Do not copy the bar's alpha onto the other surfaces.** The bar can sit at
@@ -2254,20 +2201,14 @@ stopped firing. Both are now 16px, so the family is consistent in pigment, edge
 > panel. Measured bleed-through (the same panel pixels over a text backdrop vs
 > over the wallpaper): **5.93 / 2.70 / 0.73** at 0.86 / 0.94 / 0.98.
 >
-> **Blur was re-tested for swaync rather than assumed**, since the bar's leak
-> turned out to be soft shadows: with its panel shadow tightened, blur *still*
-> smeared a 60px band beside the panel (backdrop texture 20.3 → 12.9 with blur
-> on, unchanged with it off). A panel-sized surface spills regardless.
+> Blur is no way out: with a tight shadow it still smeared a 60px band beside the
+> swaync panel. A panel-sized surface spills regardless.
 
 > [!NOTE]
-> **Tinting `window#waybar` removed the blur leak at source**, which was not
-> the reason for doing it. The compositor blurs every pixel that is not fully
-> transparent; with the strip transparent, only the pills and their shadows
-> were blurred, so the blurred area had a hard rectangular edge sitting in
-> sharp wallpaper. Tinting the whole strip makes it one uniform blur region:
-> high-frequency energy in the gaps between pills went **10.2 → 1.3**. The
-> trade is that the wallpaper behind the *whole* bar is blurred, not just
-> behind the pills.
+> **`window#waybar` must stay tinted.** With the strip transparent, only the pills
+> and their shadows are blurred, and the blurred area has a hard rectangular edge
+> in sharp wallpaper. The tint makes the strip one uniform blur region:
+> high-frequency energy in the gaps between pills went **10.2 → 1.3**.
 
 > [!NOTE]
 > **Darkening the pill is nearly free, which is not obvious.** Across
@@ -2278,14 +2219,10 @@ stopped firing. Both are now 16px, so the family is consistent in pigment, edge
 > **separation from the strip behind it**: below roughly +20 luminance the
 > pills start dissolving into the bar.
 
-
 The selected and hover states are a **dark pigment plus a lit edge**, not a
 color fill. Apple's Liquid Glass guidance is that a tint modulates the
 *material* rather than filling the shape, and that where a tint muddies the
-scene you lower saturation and **let edge cues carry the material**. A saturated
-fill is the specific thing it warns against, and the old sapphire→blue gradient
-on the focused workspace was exactly that: a painted chip sitting in a glass
-pill.
+scene you lower saturation and **let edge cues carry the material**.
 
 - `@glass-tint`: a dark pigment, not a hue; it deepens the pill it sits in
 - `@glass-edge`: the inset hairline that does the actual work of saying *this one*
@@ -2294,84 +2231,42 @@ pill.
 ⚠ **Legibility decides these numbers, not taste.** Apple's floor is 4.5:1 for
 text over the material after blur; the focused numeral measures **12.8:1**.
 
-**`@blue` is now unused by any resting state.** It came off the focused
-workspace, the hover cue and finally the clock; one remaining blue thing reads
-as a leftover rather than a decision. **Urgent deliberately keeps its saturated
-fill**: drain that too and nothing in the bar can interrupt.
-
-⚠ **Even chip spacing needs measuring, not eyeballing.** The optical corrections
-center each glyph *within its own chip*, but the gap you see is ink-to-ink and
-every glyph's side bearing differs: nominally identical padding measured
-**22 / 27 / 25 / 31 px**. Two rounds against the ink-span script brought it to
-**29 / 29 / 29 / 31**.
-
-⚠ **…and then that tuning had to be undone, because it was written in the wrong
-property.** See *One box, one oval* below. Padding is no longer available for
-spacing; `margin` is.
+**Urgent keeps its saturated fill**, because nothing else in the bar interrupts.
 
 ### One box, one oval
 
-> [!CAUTION]
-> **The hover outline is an INSET ring, so it is drawn on the chip's
-> padding-box edge, which means padding stopped being invisible the moment the
-> oval replaced the pill-growth cue.** Every padding value in the status cluster
-> is now on screen. The scheme above had padding doing two incompatible jobs at
-> once (centering the glyph *and* evening the ink-to-ink gaps), plus four
-> different `min-width` floors left over from an anti-reflow pass. Measured on
-> the live bar:
->
-> | chip | padding | min-width | oval | ink off-center |
-> |---|---|---|---|---|
-> | `battery` | 9 / 2 | 14 | **25 × 28** | +3.0px |
-> | `idle_inhibitor` | 9 / 13 | — | **29 × 28** | +0.0px |
-> | `network` | 8 / 11 | 20 | **39 × 28** | +0.5px |
-> | `pulseaudio` | 12 / 9 | 20 | **41 × 28** | +2.5px |
-> | `custom/notification` | 10 / 10 | 26 | **46 × 28** | +1.0px |
->
-> A **21px spread** in oval width (the battery's ring barely over half the
-> hub's), with the glyph up to **3px** right of the ring it is supposed to sit
-> inside.
-
-The fix is to decouple the box from the glyph:
+The hover outline is an INSET ring, so it is drawn on the edge of the chip's
+padding box, and every padding value in the status cluster is on screen. Padding
+that also centers a glyph or evens a gap gives each chip a different oval: before
+this scheme they measured 25 to 46px wide, with glyphs up to 3px off center. So the
+box is decoupled from the glyph:
 
 - **`min-width: 13px` + a padding sum of `18px` on every glyph chip** → a
   uniform **31 × 24** oval, whatever the chip prints, and **33 × 28** once the
-  dwell bloom fires, which adds 1px to each side (sum 20, same offsets). ⚠ The
-  bloom deliberately does **not** grow `min-width`, even though that would keep
-  the splits in one place; see the shake caution in *Hover*.
+  dwell bloom fires, which adds 1px to each side. The bloom does **not** grow
+  `min-width`; see the shake caution in *Hover*.
 - the 18px is **split** per glyph by that glyph's own ink offset. Moving *N*px
   of padding from left to right pulls the content box *N*px left without
   changing the total, so the ink lands on the ring's center line and the ring
   does not move.
-- **`margin`**, outside the padding box so it cannot touch the oval, is now
-  the only lever for inter-chip spacing.
+- **`margin`**, outside the padding box so it cannot touch the oval, is the only
+  lever for inter-chip spacing.
 
-Result: oval width spread **0px**, ink centerd to within **±0.5px** (confirmed
-twice, by ink bounding box and by luminance-weighted centroid, which agree). The
-status pill is **24px narrower** (198 → 174).
+Result: oval width spread **0px**, ink centered to within **±0.5px**.
 
 > [!WARNING]
-> **13, not 12, and the parity is the point.** GTK centers the label in the
-> content box by an **integer** offset, so with an odd gap between the box and
-> the glyph's 7px natural width it floors, and the glyph lands half a pixel
-> left. At `min-width: 12px` all five chips measured
-> **−0.51 · −0.11 · −0.74 · −0.53 · −1.14px**: a bias in the *same direction*
-> on every one, which is the signature of a rounding rather than of a bad
-> correction value. `13 − 7 = 6` divides evenly and it disappears. Keep
-> `(min-width − 7)` even.
+> **13, not 12.** GTK centers the label in the content box by an **integer**
+> offset, so with an odd gap between the box and the glyph's 7px natural width it
+> floors. At `min-width: 12px` all five chips measured 0.1 to 1.1px left of
+> center. Keep `(min-width − 7)` even.
 
 > [!CAUTION]
-> **A shorthand later in the file silently beat the longhand correction.**
-> `#custom-notification` carried `padding: 0 10px` in its color rule, ~100
-> lines below its `padding-left`/`padding-right` correction. Same specificity,
-> later wins, and a shorthand overrides both longhands, so the bell's optical
-> correction was dead code for as long as both existed, with nothing on screen
-> to say why the glyph sat off-center. One chip, one place for its padding.
+> **A shorthand later in the file silently beats a longhand correction.** A
+> `padding: 0 10px` in a color rule further down overrides `padding-left` and
+> `padding-right` at equal specificity. One chip, one place for its padding.
 
-**The chip margins are deliberately all still 1px.** With uniform boxes and
-centerd glyphs the ink-to-ink gaps come out at **23 / 21 / 24 / 24 px**, a 3px
-spread against the 9px that justified hand-tuning them in the first place, and
-not worth closing: the volume ramp is three glyphs whose ink is **4.9 / 7.3 /
+**The chip margins are all 1px on purpose.** The ink-to-ink gaps come out at
+**23 / 21 / 24 / 24 px**, and evening them is not worth it: the volume ramp is three glyphs whose ink is **4.9 / 7.3 /
 9.8px** wide, so two of those four gaps swing **±2.4px** with nothing but the
 volume level. Tuning them to the pixel would be tuning to one screenshot of one
 volume. The same caveat is why `pulseaudio`'s own correction is 1px rather than
