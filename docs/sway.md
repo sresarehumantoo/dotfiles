@@ -1208,14 +1208,11 @@ that sends input and shares no screen:
 
 In daily use, with the DisplayLink dock.
 
-This is the sixth local build, and unlike the five above it is not a patch:
-it is a **fork of sway itself**, in its own prefix, offered as a **third GDM
-session**. Plain sway cannot blur or round corners at any setting; that has been
-recorded elsewhere in this file as the only thing that would ever justify a
-fork. SwayFX **0.6** (2026-08-05) is what made it worth doing, because it added
-the other half: `animation_duration_ms` drives open/close, move/resize and
-workspace-change animations. Every 0.5.x write-up you will find says SwayFX has
-no animations; that stopped being true days before this was built.
+Unlike the builds above this is not a patched package: it is a **fork of sway
+itself**, in its own prefix, offered as a **third GDM session**. Plain sway cannot
+blur or round corners at any setting. SwayFX 0.6 also added animations for
+opening, closing, moving, resizing and workspace changes, which write-ups about
+0.5.x say it does not have.
 
 | | |
 |---|---|
@@ -1227,14 +1224,11 @@ no animations; that stopped being true days before this was built.
 
 **Nothing is replaced.** `/usr/bin/sway` and `/opt/sway-next` are untouched, so
 GDM offers three entries and a bad SwayFX session is one logout from recovery.
-That is the entire reason this was affordable.
 
 > [!IMPORTANT]
 > **Six of trixie's libraries are too old for wlroots 0.20, and all six are
-> built into the prefix rather than upgraded.** `PLAN.md` in the sway-migration
-> repo rejected 0.20.1 in July on the grounds that it "cannot build here",
-> true of a system-dependency build, **false** once wlroots' own `.wrap`
-> fallbacks are used. It also under-counted: the note names two, there are six.
+> built into the prefix rather than upgraded.** They come from wlroots' own
+> `.wrap` fallbacks.
 >
 > | | trixie | wlroots 0.20.3 needs |
 > |---|---|---|
@@ -1245,16 +1239,13 @@ That is the entire reason this was affordable.
 > | pixman | 0.44.0 | 0.46.0 |
 > | libxkbcommon | 1.7.0 | 1.8.0 |
 >
-> Upgrading these system-wide (sid pinning, or a forky dist-upgrade) was
-> considered and rejected: libdrm and libwayland are the floor of the whole
-> graphics stack, and that is a large permanent change to the host in exchange
-> for a session you might log out of. **No apt package is touched.**
+> Do not upgrade them system-wide (sid pinning, or a forky dist-upgrade): libdrm
+> and libwayland are the floor of the whole graphics stack. **No apt package is
+> touched.**
 
 > [!CAUTION]
 > **DO NOT export `LD_LIBRARY_PATH` in `swayfx-session`.** `sway-next-session`
-> does, and copying that line over is the obvious move and a real bug. That
-> prefix holds exactly ONE library, with a soname nothing else on the box links,
-> so leaking it to children is inert; its own comment says so. `/opt/swayfx`
+> can, because its prefix holds one library that nothing else links. `/opt/swayfx`
 > holds **twelve**, six of which collide with system sonames (`libdrm.so.2`,
 > `libwayland-{client,server,cursor,egl}.so.*`, `libxkbcommon.so.0`,
 > `libpixman-1.so.0`). `LD_LIBRARY_PATH` is inherited by everything sway spawns,
@@ -1306,19 +1297,12 @@ Patches, both from sway itself and not yet in SwayFX:
 | `swayfx-lock-layer-focus.patch` | `ca71b4c8` | a panel or launcher opened while the screen is locked took the keyboard |
 | `swayfx-lock-xwayland-keyboard.patch` | `be975580` | an X11 menu kept the keyboard after the screen locked |
 
-Two patches carried for 0.6 are gone because upstream has the fixes:
-
-- `swayfx-close-anim.patch` (abort when a window's close animation ended without
-  a saved buffer, which took the session down when joining a Zoom call) is
-  covered by `176cdd69`, pull request #635.
-- `swayfx-ws-fade-hotplug.patch` (workspace left fully transparent after the
-  dock dropped and came back) is covered by `fe392388` and by the checks in
-  `arrange_output` and `workspace_destroy`.
-
-Both were checked in a container with headless outputs. An X11 client that maps
-and unmaps a window in a loop aborts stock 0.6 and does not affect this build.
-Unplugging an output and creating the one its workspace is assigned to leaves
-the window invisible on stock 0.6 and draws it here.
+This build has two fixes that 0.6 lacked: an abort when a window's close animation
+ended without a saved buffer (`176cdd69`, pull request #635), and a workspace left
+transparent after an output went away and came back (`fe392388`). Checked in a
+container with headless outputs, against stock 0.6, which fails both: an X11 client
+that maps and unmaps a window in a loop, and unplugging an output and creating the
+one its workspace is assigned to.
 
 ### What the fork actually adds
 
@@ -1337,19 +1321,9 @@ rather than taken from the README:
   `blur`, `blur_xray`, `blur_ignore_transparent`, `shadows`, `corner_radius`
   only; the blur *strength* knobs are global.
 
-Layer namespaces on this box, read out of the installed binaries rather than
-guessed: `waybar`, `swaync-control-center`, `swaync-notification-window`,
-`launcher` (fuzzel), `wallpaper` (swaybg; do **not** blur that one), and
-`sway-calendar`, whose `GLib.set_prgname` call already anticipates exactly this.
-swayosd's namespace did not fall out of `strings`; under SwayFX it can simply be
-read live, since `swaymsg -t get_outputs` gains a `layer_shell_surfaces` array
-that plain sway does not have.
-
 ⚠ **Waybar tooltips will not blur.** They are separate GTK surfaces, not part of
 the `waybar` layer, so `layer_effects` cannot reach them (upstream Waybar #3450,
-unanswered). Keep them opaque: a half-transparent unblurred tooltip reads as
-broken in a way a solid one does not. This desktop has already been bitten once
-by tooltips-are-their-own-surface, in `custom/notification`.
+unanswered). Keep them opaque.
 
 ### Turning the effects on: `config/sway/sway-fx`, not the config
 
@@ -1364,10 +1338,8 @@ as measured against `/opt/sway-next`:
 ```
 
 That is a swaynag *"There are errors in your config file"* on every login to the
-fallback session, the recovery path, which is the last place to put a banner.
-An `include` of a glob matching nothing **is** silent (exit 0, no output), so a
-conditional include would work, but nothing populates the directory per-session
-without a wrapper and the bare **Sway** entry has none.
+fallback session. A conditional `include` would work, since a glob that matches
+nothing is silent, but the bare **Sway** entry has no wrapper to fill the directory.
 
 `sway-fx` keys on **`sway_original_version`** in `swaymsg -t get_version` (a
 field plain sway does not emit) and exits 0 having sent nothing. ⚠ Do **not**
@@ -1380,22 +1352,16 @@ the right way to re-apply after editing. Every value also applies live
 (`swaymsg blur_passes 3`), which is how these were chosen.
 
 > [!IMPORTANT]
-> **The blur settings are a function of the wallpaper, not of taste.** Glass
-> renders what is behind it. The strip under the bar on the wallpaper in place
-> 2026-08-08 measures **13/255 mean luminance, 5%**, effectively black, and at
-> `blur_brightness 1.0` the pills were nearly invisible. 1.25 lifts them to a
-> readable frosted gray.
+> **The blur settings depend on the wallpaper.** Glass renders what is behind it.
+> A wallpaper that measured 13/255 mean luminance in the strip under the bar left
+> the pills nearly invisible. Below about 30 the glass has nothing to show.
+> `~/Pictures/wallpapers/README.md` tracks the current wallpaper and the measured
+> strip of each candidate. **After a wallpaper change, judge three values again**:
+> the `@pill` alpha and the `.empty` opacity in `config/waybar/style.css`, and
+> `blur_saturation` here.
 >
-> That is **compensation for a dark backdrop, not the intended look.** Proven by
-> temporarily swapping in a colorful wallpaper: at 1.0 the same settings make
-> each pill tint to the color behind it, which is the whole point of the
-> effect. **If the wallpaper changes, re-judge `blur_brightness`/`blur_saturation`
-> first and expect to drop them.**
->
-> The waybar pill alpha is the coupled half: it went 0.88 → 0.62, because blur
-> is only visible through whatever the alpha leaves transparent. Raising it back
-> towards opaque removes the glass *while still paying the GPU cost for it*.
-> Change both together or neither.
+> Blur is only visible through what the pill alpha leaves transparent. Raising the
+> alpha towards opaque removes the glass while still paying the GPU cost for it.
 
 Two settings deliberately **not** taken: `blur_xray` (it blurs only the
 wallpaper, so a bar over a maximized terminal would blur something it is not in
@@ -1428,17 +1394,11 @@ Isolated by elimination: the halo survives `shadows disable` and
 `corner_radius 0`, and disappears only under `blur disable`.
 
 > [!IMPORTANT]
-> **That diagnosis was incomplete, and the follow-up matters more.** Brightness
-> above 1.0 makes the blur region *lit*, but it does not create it, and on a
-> **detailed** wallpaper the region is visible at 1.0 anyway, as blurred
-> rectangles beside each pill, because blur shows as loss of detail whether or
-> not it is brightened. The original conclusion ("invisible at 1.0") was true
-> only of the near-black wallpaper it was measured on.
->
-> **What creates the region is the pills' own drop shadows.** The compositor
-> blurs every pixel that is not fully transparent, and a soft `0 6px 16px`
-> shadow is ~16 px of barely-transparent pixels ringing the pill. Measured
-> spill into the gap between the workspace and clock pills:
+> **The region itself comes from the pills' own drop shadows.** The compositor
+> blurs every pixel that is not fully transparent, and a soft shadow is a ring of
+> barely transparent pixels. On a detailed wallpaper that shows at 1.0 too, as a
+> loss of detail beside each pill. Measured spill into the gap between the
+> workspace and clock pills:
 >
 > | pill `box-shadow` | spill |
 > |---|---|
@@ -1447,52 +1407,21 @@ Isolated by elimination: the halo survives `shadows disable` and
 > | **`0 1px 2px` only** | **2 / 0 px** |
 > | none at all | 2 / 0 px |
 >
-> The tight shadow costs nothing over having none, so the pill still reads as
-> seated. ⚠ **Never put a soft or wide shadow on a surface the compositor
-> blurs.** Reducing `blur_passes`/`blur_radius` does *not* fix it: even at
-> 1/1 the spill was still 13-21 px, because the region is set by the shadow's
-> extent, not the blur's strength.
+> ⚠ **Never put a soft or wide shadow on a surface the compositor blurs.** Lowering
+> `blur_passes` or `blur_radius` does not help: at 1/1 the spill was still 13 to
+> 21 px, because the shadow sets the extent.
 
-This was briefly set to 1.25 to compensate for a near-black wallpaper. **That
-trade is not available**: it buys pill definition with a visible rectangle.
-Saturation *is* safe to spend: it scales color rather than lifting the region.
-
-> [!NOTE]
-> **The wallpaper was the fix, and it was applied.** The old one measured
-> **13/255** in the strip under the bar, so the glass had nothing to render at
-> `blur_brightness 1.0` and the pills were nearly invisible. It was replaced
-> with an ESA galaxy image measuring well above that, and the pills now
-> genuinely tint to what is behind them.
->
-> ⚠ **Which image is in use is deliberately NOT recorded here**: it changes,
-> and four files hard-coding its name and luminance went stale the first time
-> it did. `~/Pictures/wallpapers/README.md` is the single place that tracks the
-> current choice, the shortlist, and each candidate's measured bar-strip
-> luminance.
->
-> ⚠ **A wallpaper is therefore a functional choice here, not decoration.**
-> `~/Pictures/wallpapers/README.md` carries the candidates with their measured
-> bar-strip luminance and the script's criterion. Anything below ~30 puts the
-> glass back to invisible. Changing it means re-judging three coupled values:
-> the pill `@pill` alpha and `.empty` opacity in `config/waybar/style.css`, and
-> `blur_saturation` here.
+So brightness cannot make up for a dark wallpaper. Saturation can be raised: it
+scales color and does not light the region.
 
 ### The right cluster is two pills, and `.modules-right` paints nothing
 
-⚠ **Reading `config/waybar/config` alone will mislead you here.** Every module
-sets `background-color: transparent`; the pill is painted on the *container*. So
-"merge volume/network/battery into one pill" was already true; the GNOME
-merged-quick-settings look came for free from `.modules-right`.
+Every module sets `background-color: transparent`; a pill is painted on its
+*container*. There are two on the right, because indicators that hide when idle
+would otherwise grow and shrink the pill that holds the permanent icons:
 
-What one pill could not do is separate the two *kinds* of thing in it. Privacy,
-media and the VPN shield hide themselves entirely when idle, so they grew and
-shrank the surface the permanent status icons live on. GNOME keeps its privacy
-indicator apart from the status pill; macOS does the same with its recording dot.
-So the pill moved onto two groups:
-
-- `group/indicators`: privacy · mpris · network#vpn. **Every member must be
-  self-hiding**; an always-visible module in here pins the pill open and
-  collapses the distinction it exists to draw.
+- `group/indicators`: privacy · mpris · network#vpn · bluetooth · tray. **Every member must be
+  self-hiding**; an always-visible module in here pins the pill open.
 - `group/status`: idle_inhibitor · pulseaudio · network · custom/network ·
   battery · custom/notification (hub still last, at the corner).
 
@@ -1518,60 +1447,30 @@ swaymsg -t get_outputs | jq -r '.[].layer_shell_surfaces[]?.namespace'
 ```
 
 `waybar` · `swaync-control-center` · `swaync-notification-window` · `launcher`
-(fuzzel) · `swayosd` · `sway-calendar` · `wallpaper` (swaybg; **never blur
+(fuzzel) · `swayosd` · `sway-calendar` · `sway-controlcenter` · `wallpaper` (swaybg; **never blur
 this**, it is what everything else samples).
 
-This method resolved **swayosd**, which `strings` on the binary could not find,
-and corrected the calendar:
-
 > [!WARNING]
-> **prgname does NOT set a layer-shell namespace.** `config/sway/sway-calendar`
-> asserted it did (*"sway derives a layer surface's namespace from prgname
-> too… what any future `layer_effects`-style rule would match"*), and the first
-> rule that actually needed it proved otherwise: the panel reported as the
-> generic `gtk-layer-shell`. GtkLayerShell supplies its own default and never
-> consults prgname. Fixed at source with `GtkLayerShell.set_namespace()`; that
-> call and the rule in `sway-fx` must stay in step, or the calendar silently
-> becomes the one panel with no blur.
+> **prgname does NOT set a layer-shell namespace.** Without
+> `GtkLayerShell.set_namespace()` a panel reports as the generic
+> `gtk-layer-shell`. That call, in `panels/layer_shell.py`, and the rule in
+> `sway-fx` must stay in step, or the rule silently stops matching.
 
-### DisplayLink — RESOLVED, the dock works under SwayFX
+### DisplayLink
 
-> [!NOTE]
-> **This section used to be the project's open go/no-go. It is settled: the dock
-> drives a display under SwayFX 0.6 / wlroots 0.20.1, in daily use.** Measured on
-> a live session 2026-08-29:
->
-> ```
-> card0 driver=i915      card1 driver=evdi      card2 driver=evdi
-> card1-DVI-I-1  status=connected      <- the DisplayLink panel
-> ```
->
-> `swaymsg -t get_outputs` showed three active outputs: `eDP-1` (1920x1200,
-> internal), `HDMI-A-1` (2560x1440, on card0/i915, direct) and **`DVI-I-1`
-> (1920x1080, AOC 27G2G8) on card1, which is `evdi`**, so that one is going
-> through DisplayLink. `evdi` is loaded, `/sys/devices/evdi` exists, and
-> `displaylink-driver` is active.
->
-> ⚠ It was also a **hot-plug**, not a boot-with-dock: an earlier `get_outputs`
-> in the same session listed `eDP-1` alone, so the dock was attached to a
-> running compositor and picked up. That is the stronger result of the two.
->
-> ⚠ **Identify the DisplayLink output by its DRM card's driver, not by its
-> connector name.** `DVI-I-1` looks like an ordinary connector, and `HDMI-A-1`
-> looks like it might be the dock; the driver mapping is what actually settles
-> it. `for c in /sys/class/drm/card*; do basename "$(readlink -f $c/device/driver)"; done`.
+The dock drives a display under SwayFX with wlroots 0.20, hot-plugged into a
+running session, in daily use since 2026-08-29. trixie's wlroots 0.18 aborts on
+it, and 0.19 turned that abort into a fallback, which is why `/opt/sway-next`
+exists. `~/projects/sway-migration/test-displaylink.sh` is the harness, and
+**Sway (0.19 / DisplayLink)** at GDM is the fallback.
 
-Kept for the record, since it explains why `/opt/sway-next` exists: trixie's
-wlroots 0.18 could not drive the dock, 0.19 turned that abort into a fallback,
-and SwayFX 0.6 moves to wlroots **0.20**. The fix is at `backend/drm/backend.c:182`
-in the 0.20.1 source, and the string `falling back to scanning out from primary
-GPU` is in the built `libwlroots-0.20.so`. That was necessary but not sufficient,
-which is why it needed a real docked session to close.
+⚠ **Identify the DisplayLink output by the driver of its DRM card, not by its
+connector name.** `DVI-I-1` looks like an ordinary connector. The card whose driver
+is `evdi` is the dock:
 
-If the dock ever regresses, the fallbacks remain: SwayFX 0.5.3 on the proven
-wlroots 0.19.3 (all the glass, no animations), or picking **Sway (0.19 /
-DisplayLink)** at GDM. `~/projects/sway-migration/test-displaylink.sh` is the
-harness.
+```bash
+for c in /sys/class/drm/card*; do echo "$c $(basename "$(readlink -f $c/device/driver)")"; done
+```
 
 ## Monocle: `$mod+m`, and why it is not `fullscreen`
 
