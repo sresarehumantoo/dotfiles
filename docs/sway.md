@@ -1459,7 +1459,7 @@ this**, it is what everything else samples).
 ### DisplayLink
 
 The dock drives a display under SwayFX with wlroots 0.20, hot-plugged into a
-running session, in daily use since 2026-08-29. trixie's wlroots 0.18 aborts on
+running session (measured 2026-08-29). trixie's wlroots 0.18 aborts on
 it, and 0.19 turned that abort into a fallback, which is why `/opt/sway-next`
 exists. `~/projects/sway-migration/test-displaylink.sh` is the harness, and
 **Sway (0.19 / DisplayLink)** at GDM is the fallback.
@@ -1515,10 +1515,9 @@ no benefit. Both ends enforce that:
   bindings. Measured: survivor back at `10,172 1900x1138`, `floating: false`,
   focused, state file `{}`.
 
-So closing down to one window and then opening another **tiles normally**:
-monocle is off by then. Press `$mod+m` again to restack. That asymmetry is the
-deliberate choice: the alternative (keeping the mode "armed" while dormant) was
-weighed and rejected as a hidden state you cannot see on screen.
+So closing down to one window and then opening another **tiles normally**. Press
+`$mod+m` again to restack: a mode that stayed armed would be a hidden state you
+cannot see on screen.
 
 > [!CAUTION]
 > **The check runs on every event, not only on `close`.** A window moved to
@@ -1605,9 +1604,17 @@ Only one daemon runs per sway because it holds an `flock` on `server.lock` in
 Two sway sessions can share `$XDG_RUNTIME_DIR`, and with one lock for both the
 second would have no daemon. The directory of a session that ended stays until
 `$XDG_RUNTIME_DIR` goes. sway names its socket after its pid, so in case a name
-comes back, a state file older than the socket is dropped. The kernel releases the lock when the
+comes back, a state file older than the socket is dropped. That has a gap: if the
+clock is set back past the login time and the daemon then crashes, the state is
+dropped, and the windows stay floating. The kernel releases the lock when the
 process ends, however it ends, so the file staying behind means nothing. The pid
 inside is there for a human who wants to stop it.
+
+> [!IMPORTANT]
+> **Leave monocle on every workspace before you update `sway-monocle`**, or log out
+> and in afterwards. After an update and a `swaymsg reload` the windows that an
+> older daemon stacked stay floating, and `$mod+m` cannot recover them. If that has
+> happened, press `$mod+Shift+space` on each window.
 
 ### Every window is floated, not just the one on show
 
@@ -1621,9 +1628,8 @@ nested  [63,[splitv,[64,[splith,[66]]]]]
         ->  [[splith,[[splitv,[[splith,[[splitv, ...]]]]]]]] (wrappers accumulate)
 ```
 
-Anchoring the reinsertion to the window's recorded left neighbor fixes the flat
-case exactly and does **not** fix the nested one, and this box runs
-`autotiling`, so every layout here is nested.
+Anchoring the reinsertion to the window's recorded left neighbor fixes only the
+flat case, and `autotiling` makes every layout here nested.
 
 Monocle therefore floats **all** of the workspace's windows at once, stacked on
 the same rect. The tiling tree is empty for the duration, so cycling is one
@@ -1634,8 +1640,8 @@ columns.
 
 ### The geometry races, and where it had to be applied
 
-Sizing the whole stack up front does not converge. Three increasingly careful
-versions, floating four windows:
+Sizing the whole stack up front does not converge. Three ways to float four
+windows:
 
 ```
 one call per window          1900x1138, 1004x680,  946x565, 1004x680
@@ -1645,7 +1651,7 @@ all placements one message   still two wrong after four retries
 
 Each `floating enable` makes sway re-tile the windows still tiled, and that
 re-tile is evaluated against geometry that is still moving. Only one window is
-visible at a time, so the others' sizes are not observable, so geometry is applied
+visible at a time, so geometry is applied
 **lazily, to the window being shown**, against a settled empty tiling, with a
 bounded read-back check because the very first show still races the float pass.
 Measured after: every cycle step exact at `10,172 1900x1138`, order preserved,
@@ -1653,12 +1659,9 @@ nothing left floating.
 
 #### ⚠ Lazy geometry goes stale when the area moves, and that reads as a bar bug
 
-Lazy is right, but it has one failure mode: if the tiling area changes **while
-monocle is already on**, nothing re-measures until the next `show()`, so the
-window keeps a size that no longer fits. Seen for real: a workspace whose
-windows sat 80px short and 80px low, long after the surface that had reserved
-that space was gone. It presents as *"the bar is pushing windows down"*, and the
-bar is not involved at all: the workspace rect was correct throughout.
+If the tiling area changes **while monocle is already on**, nothing re-measures
+until the next `show()`, so the window keeps a size that no longer fits. It looks
+as if the bar pushed the windows down, while the workspace rect is correct.
 
 `reconcile()` closes it, from two triggers that are **not** interchangeable:
 
@@ -1689,11 +1692,6 @@ Two properties that keep it safe:
   output that goes and returns can leave the window at its own size with the target
   unchanged, and nothing may have confirmed the size since the last time.
 
-Measured, one window event after a 40px zone change: old code `h=1138` against
-an `h=1098` area, forever; new code `1138 -> 1098`, and `1098 -> 1138` when the
-zone went away. The output-event path was confirmed on its own, with no window
-event in play at all.
-
 Two smaller facts worth keeping:
 
 - **`floating enable` + `resize` + `move` must be ONE chained message.** Issued
@@ -1713,26 +1711,19 @@ the correct window has already been focused, so focus and paint order
 disagree: the right window holds input focus while a different one covers the
 screen. Typing goes where you expect and the screen shows something else.
 
-Reported as "focused the terminal, pressed `$mod+m`, and firefox went monocle".
-The fix is ordering: float `shown` last so it is topmost by construction, before
-any placement or focus is attempted.
+So `shown` is floated last, before any placement or focus.
 
 > [!CAUTION]
-> **A test that asserts focus and geometry cannot see this.** The original suite
-> checked which window was focused and whether its rect filled the tiling area
-> (both were already correct) and never checked which window was on **top**,
-> which is the only thing visible. Assert the stacking order.
-
-> [!CAUTION]
-> **Two terminals do not reproduce it.** The symptom depends on the second
-> window being slower to settle, so it needs a real terminal+browser pair.
+> **A test that asserts focus and geometry cannot see this**, because both were
+> already correct. Assert the stacking order. By hand, two terminals do not
+> reproduce it: it needs a second window that is slower to settle, such as a
+> browser.
 
 Two things that will waste time when checking this by hand:
 
 - **sway sometimes wraps a floated window in a NEW floating container**, so a
   workspace's `floating_nodes` holds wrapper ids rather than window ids.
-  Comparing those to a window id silently never matches: it reported a
-  correct case as broken. Walk into each floating node for the `pid`-bearing
+  Comparing those to a window id silently never matches. Walk into each floating node for the `pid`-bearing
   child instead.
 - **Luminance will not tell a dark terminal from a dark browser.** Measured 38.1
   against 39.8 mean on the two states, i.e. indistinguishable. Identify the
@@ -1751,7 +1742,7 @@ acts on that one. `$mod+m` and the other client commands reach it as `tick`
 events. One process therefore does all the work, so no two steps race. sway
 repeats a held key faster than a step takes, so the daemon handles everything that
 has piled up as one batch and goes straight to the window those presses lead to.
-Handled one by one, the focus kept moving for more than a second after the key was
+Handled one by one, the focus keeps moving for more than a second after the key is
 released.
 
 With no daemon running the client does the work itself and installs bindings that
