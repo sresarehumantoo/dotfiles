@@ -244,7 +244,7 @@ def windows():
 
     ⚠ None MEANS "SWAY DID NOT ANSWER", AND THAT IS NOT THE SAME AS AN EMPTY
     WORKSPACE. `swaymsg` here never raises (see its header), so a timeout or a
-    compositor on its way out comes back as no tree — which, flattened to [],
+    compositor on its way out comes back as no tree. Flattened to [], that
     reads exactly like a workspace whose last window just closed. Harmless for
     a geometry lookup; not harmless for the auto drop-out in sync(), which
     tears monocle down the moment it sees fewer than two windows.
@@ -539,8 +539,8 @@ def disable(ws_name):
 
 # ⚠ ONE ATTEMPT PER DISTINCT TARGET, AND THIS BOUND IS NOT OPTIONAL.
 # reconcile() runs off events that a `place()` can itself provoke, so without a
-# memo a window that CANNOT reach the area — an XWayland client with size hints,
-# or any window with a maximum size — would be re-placed on every event for the
+# memo a window that CANNOT reach the area (an XWayland client with size hints,
+# or any window with a maximum size) would be re-placed on every event for the
 # life of the session. Keyed by con_id, holding the last target we asked for; a
 # new target (the area really moved) earns a fresh attempt, and so does every
 # `output` event: an output that goes and returns leaves the window at its own
@@ -613,7 +613,7 @@ def live_order(ws_name, order, found=None):
 
     ⚠ AN UNANSWERED QUERY RETURNS THE RECORDED ORDER UNCHANGED, NOT AN EMPTY
     LIST. No caller can tell the two apart from the result, and every caller
-    reads a short order as windows having gone away — sync() drops out of
+    reads a short order as windows having gone away: sync() drops out of
     monocle on exactly that. Keeping what we already knew is the safe answer to
     "sway did not say".
     """
@@ -662,7 +662,7 @@ def sync(ws_name, entry):
     #
     # ⚠ SAFE AGAINST A FAILED QUERY ONLY BECAUSE live_order() RETURNS THE
     # RECORDED ORDER WHEN SWAY DOES NOT ANSWER. Were it to flatten that to
-    # [] — as all_windows_on() does — a swaymsg timeout would tear down a
+    # [], as all_windows_on() does, a swaymsg timeout would tear down a
     # perfectly healthy monocle.
     if len(order) < 2:
         disable(ws_name)
@@ -832,7 +832,7 @@ def recover():
 
 
 def serve():
-    # ⚠ Single-instance guard by a lock, not pgrep — `pgrep -f sway-monocle`
+    # ⚠ Single-instance guard by a lock, not pgrep: `pgrep -f sway-monocle`
     # matches the `sh -c` sway uses to launch this, so the server would decide
     # it was already running and never start. The kernel drops the lock with the
     # process; the pid in the file is only there for a human to read.
