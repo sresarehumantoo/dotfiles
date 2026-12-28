@@ -591,17 +591,19 @@ exec_always sh -c 'command -v swayosd-server >/dev/null 2>&1 && ! pgrep -x swayo
 exec_always sh -c '[ -x "$HOME/.local/bin/sway-calendar" ] && "$HOME/.local/bin/sway-calendar" --server --anchor center &'
 
 # sway-monocle's resident half, bound to $mod+m above. It exists for the events
-# a keybinding cannot see: a window OPENED while monocle is on takes focus but
-# is not fullscreen, so it would appear behind the one that still is, and
-# CLOSING the visible window drops you back to the tiling underneath. The daemon
-# re-shows whatever sway settles focus on, which covers both.
+# a keybinding cannot see: a window opened on, closed on, or moved to or from a
+# workspace in monocle, an output change, and a reload, which puts the config's
+# own focus keys back.
 # ⚠ NO pgrep GUARD, for the same self-match reason as sway-calendar and
 # sway-workspaces above — `pgrep -f sway-monocle` matches this very `sh -c`.
-# `--server` checks its own pidfile and declines to start a second instance,
-# which is what makes this safe under `exec_always` on every reload.
-# ⚠ It also clears its state on startup, so a reload can never leave a
-# workspace marked monocle with nothing actually fullscreen.
-exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && "$HOME/.local/bin/sway-monocle" --server &'
+# `--server` takes a file lock and exits if another instance holds it, which is
+# what makes this safe under `exec_always` on every reload.
+# ⚠ THE LOOP IS THERE BECAUSE THE FOCUS KEYS DEPEND ON THE DAEMON while a
+# workspace is in monocle. If it dies, the next one tiles what it left floating
+# and gives the keys back. `--server` exits 0 when told to stop, when another
+# instance runs and when sway is gone. The swaymsg check ends the loop with the
+# session even if `--server` cannot start at all.
+exec_always sh -c '[ -x "$HOME/.local/bin/sway-monocle" ] && while ! "$HOME/.local/bin/sway-monocle" --server; do sleep 1; swaymsg -t get_version >/dev/null 2>&1 || break; done &'
 
 # sway-controlcenter as a RESIDENT SERVER, started hidden — the wifi picker behind the
 # bar's network glyph (left click) and $mod+i. Same argument as sway-calendar
