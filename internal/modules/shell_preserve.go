@@ -120,8 +120,8 @@ func looksSourceable(path string) bool {
 // validPreservePath matches safe relative paths (dotfiles in $HOME, no slashes, no injection).
 var validPreservePath = regexp.MustCompile(`^\.[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
-// withMenuKeys makes ESC and q quit the form as well as Ctrl+C, except while a
-// filter is being typed, where q is text and ESC leaves the filter.
+// withMenuKeys makes ESC and q quit the form as well as Ctrl+C, except that q is
+// text while a filter is typed and ESC first leaves and clears the filter.
 func withMenuKeys(form *huh.Form) *huh.Form {
 	km := huh.NewDefaultKeyMap()
 	filter := func(_ tea.Model, msg tea.Msg) tea.Msg {
@@ -130,10 +130,19 @@ func withMenuKeys(form *huh.Form) *huh.Form {
 		if _, ok := msg.(tea.InterruptMsg); ok && form.State == huh.StateAborted {
 			return tea.QuitMsg{}
 		}
-		km.Quit.SetKeys("esc", "ctrl+c", "q")
-		if f, ok := form.GetFocusedField().(interface{ GetFiltering() bool }); ok && f.GetFiltering() {
-			km.Quit.SetKeys("ctrl+c")
+		quit := []string{"ctrl+c"}
+		field := form.GetFocusedField()
+		if f, ok := field.(interface{ GetFiltering() bool }); !ok || !f.GetFiltering() {
+			quit = append(quit, "q")
 		}
+		escUsed := false
+		for _, b := range field.KeyBinds() {
+			escUsed = escUsed || b.Enabled() && slices.Contains(b.Keys(), "esc")
+		}
+		if !escUsed {
+			quit = append(quit, "esc")
+		}
+		km.Quit.SetKeys(quit...)
 		return msg
 	}
 	// WithProgramOptions replaces huh's defaults, so the first two repeat them.

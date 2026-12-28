@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ func TestMenuKeysInFilter(t *testing.T) {
 	}{
 		{"q is filter text", []string{"/", "q", "\r"}, "quebec", nil},
 		{"esc leaves the filter", []string{"/", "q", "\x1b", "\r"}, "quebec", nil},
+		{"esc clears the filter", []string{"/", "q", "\x1b", "\x1b", "g", "\r"}, "alpha", nil},
+		{"esc quits after clearing", []string{"/", "q", "\x1b", "\x1b", "\x1b"}, "", huh.ErrUserAborted},
 		{"q quits after the filter", []string{"/", "b", "\x1b", "q"}, "", huh.ErrUserAborted},
 		{"ctrl+c quits in the filter", []string{"/", "\x03"}, "", huh.ErrUserAborted},
 		{"q quits", []string{"q"}, "", huh.ErrUserAborted},
@@ -49,6 +52,25 @@ func TestMenuKeysInFilter(t *testing.T) {
 				t.Errorf("got %q, %v; want %q, %v", got, err, tc.want, tc.err)
 			}
 		})
+	}
+}
+
+func TestMenuFilterKeepsToggles(t *testing.T) {
+	r, w := io.Pipe()
+	defer r.Close()
+	go func() {
+		for _, k := range []string{" ", "/", "q", "\x1b", " ", "\x1b", "\r"} {
+			_, _ = io.WriteString(w, k)
+		}
+	}()
+	var got []string
+	err := withMenuKeys(huh.NewForm(huh.NewGroup(
+		huh.NewMultiSelect[string]().
+			Options(huh.NewOptions("alpha", "bravo", "quebec")...).
+			Value(&got),
+	))).WithInput(r).WithOutput(io.Discard).WithTimeout(5 * time.Second).Run()
+	if err != nil || !slices.Equal(got, []string{"alpha", "quebec"}) {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
 

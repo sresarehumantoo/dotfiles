@@ -104,7 +104,7 @@ Dependencies are managed via Go modules (`go.mod` / `go.sum`) and fetched automa
 | `golang.org/x/term` | Terminal detection (TTY guard for menus) |
 | `gopkg.in/yaml.v3` | YAML config parsing (`config.yaml`) |
 
-`go.mod` is the authority on versions; the seven above are the direct requirements.
+`go.mod` is the authority on versions and has the full list.
 
 To update dependencies:
 
