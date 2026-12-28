@@ -2125,9 +2125,9 @@ also in the bar's tooltip (capacity · time-to · watts).
 
 > [!IMPORTANT]
 > **The glyph ramp has ELEVEN entries, and the count matters.** waybar divides
-> 0 to 100 evenly over `format-icons`, so with six icons or fewer 85% already draws
-> a full battery. With eleven, 85% lands on `battery_90` and only 91 to 100% draws
-> full. Check codepoints against the installed font's cmap before adding any. The
+> the percentage by `100 / count` in integers, so with eight icons or fewer 85%
+> already draws a full battery. With eleven, 85% lands on `battery_90` and only 90
+> to 100% draws full. Check codepoints against the installed font's cmap before adding any. The
 > `charging` list needs the same length, and the fallback list must be named
 > `default`: with any other name no icon is drawn, and no error is shown.
 
@@ -2326,7 +2326,10 @@ env WLR_BACKENDS=headless sway --validate -c config/sway/config
 `--validate` does more than parse: it checks that the background file actually
 exists, and it reads `include`d files (errors name the included path and line).
 
-Reload a running session without logging out:
+Reload a running session without logging out. Save your work first: a reload has
+killed the compositor once (see the caution under *`smart_gaps off`: a lone window
+is framed like a tiled one*). Never test with `swaymsg output <name> disable` or `enable`, which has
+killed it too; use `swaymsg create_output`.
 
 ```bash
 swaymsg reload                    # sway + anything on exec_always
