@@ -156,7 +156,7 @@
     },
 
     "network": {
-        // The signal is only read on this timer, 60 s by default. The battery works the same way.
+        // The signal is only read on this timer, 60 s by default.
         "interval": 5,
         // Without this, a full-tunnel VPN takes the module over, because it owns the default route.
         "interface": "wl*",
