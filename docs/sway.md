@@ -899,9 +899,8 @@ so user `0` is a real `5%`: dim but visibly lit. Both paths implement it:
 Two implementation notes worth keeping:
 
 - **The user value is remembered in a state file, never re-derived per press.**
-  This is not an optimization; deriving it caused a real bug where **brightness
-  could not be taken below 91% at all**. The two scales are integer maths and
-  are not mutual inverses, so they have fixed points:
+  The two scales are integer math and are not mutual inverses, so they have fixed
+  points, and a derived value could not be taken below 91%:
 
   ```
   user 90 -> real 91      (5 + round(90 × 95 / 100))
@@ -911,7 +910,7 @@ Two implementation notes worth keeping:
   Pressing "down" at real 91 snapped 91→90, wrote real 91, and read back 91,
   forever, with no error. `$XDG_RUNTIME_DIR/sway-brightness.state` holds
   `<user> <real>`; the recorded real is an integrity check, so if anything else
-  moves the backlight (the quickpanel, a lid event) the stale user value is
+  moves the backlight (the control center, a lid event) the stale user value is
   discarded and re-derived. A corrupt file is ignored.
 
   Steps also snap to the `STEP` grid, and a final guard forces the value to move
@@ -919,12 +918,13 @@ Two implementation notes worth keeping:
   key.
 - **swayosd is not asked to set the brightness**, only to display it.
   `sway-brightness` owns the floor and the user scale; swayosd draws the bar.
-  See *swayosd is a local build* below: trixie's 0.1.0 could not draw a bar at
-  an arbitrary value at all, which is why this used to be a numeric OSD.
+  See *swayosd is a local build* below: trixie's 0.1.0 cannot draw a bar at an
+  arbitrary value.
 - **`STEP` is a function of how fast a press completes, not a taste setting.**
   `repeat_rate 40` fires a press every 25ms while the key is held, and sway
   `exec`s each independently, so a press costing more than 25ms overlaps the
-  next and they race on the state file. Measured, this used to cost **~80ms**:
+  next and they race on the state file. Measured, before and after the reads and
+  the write went straight to sysfs:
 
   | | per press | effect of holding the key |
   |---|---|---|
@@ -935,11 +935,9 @@ Two implementation notes worth keeping:
   | **before** | **~80ms** | ~12 eff. presses/s → 62%/s at STEP 5 |
   | **after** | **19.4ms** | 40 presses/s → 80%/s at STEP 2 |
 
-  The reads and the write now go straight to sysfs (`read` builtin / `printf >`,
-  fork-free, ~0.1ms), mirroring what `sway-controlcenter` does. **Lowering
-  the per-press cost without lowering `STEP` makes the key worse, not better**:
-  at 14ms and STEP 5 a held key crosses the whole range in half a second. The
-  two numbers move together.
+  **Lowering the per-press cost without lowering `STEP` makes the key worse**: at
+  14ms and STEP 5 a held key crosses the whole range in half a second. The two
+  numbers move together.
 - **Do not reintroduce a `--help` capability probe.** Trying the modern call and
   falling back on its exit code is one spawn instead of two, and self-heals
   across an upgrade instead of caching an answer that outlives the binary it
@@ -948,22 +946,17 @@ Two implementation notes worth keeping:
 
 ### swaync's backlight widget gives the floor *and* the false zero, for free
 
-This module briefly shipped without the widget, on the belief that swaync writes
-raw sysfs with no minimum and exposes no `min` option. **That was wrong**:
-`min` is in the 0.11.0 schema and in the shipped Vala:
+`min` is in the 0.11.0 schema and in the Vala source:
 
 ```vala
 int min = int.max (0, get_prop<int> (config, "min"));
 slider.set_range (min, 100);      // src/controlCenter/widgets/backlight/backlight.vala
 ```
 
-The part that isn't obvious is that this buys the *whole* contract, not just a
-clamp. `min` moves the GtkAdjustment's **lower bound**, and GtkScale places its
+This gives the *whole* contract, not just a clamp. `min` moves the GtkAdjustment's **lower bound**, and GtkScale places its
 handle at `(value − lower) / (upper − lower)`, so the track itself becomes the
 user scale. Hard left is real `5%`, hard right is `100%`, linear between:
-algebraically the same map as `real = 5 + user × 95 / 100`. No fork, no build.
-
-Measured rather than assumed: force the hardware under the floor and screenshot
+algebraically the same map as `real = 5 + user × 95 / 100`. To check it, force the hardware under the floor and screenshot
 the panel:
 
 ```sh
@@ -978,11 +971,8 @@ The one thing left un-remapped is the **drag tooltip**, which prints the real
 percent (`5..100`). Nothing else shows a number; the widget calls
 `set_draw_value(false)`.
 
-> ⚠ **Do not reach for a newer swaync for that tooltip.** Upstream `main` is
-> identical here apart from the GTK4 port (`append` vs `pack_start`): same
-> `min`, same raw write, same real-percent tooltip. Fixing one tooltip means
-> forking Vala and carrying a build. Verified by diffing the 0.11.0 source
-> (`apt-get source sway-notification-center`) against upstream `main`.
+A newer swaync does not change that tooltip: upstream `main` is identical here
+apart from the GTK4 port.
 
 ## ⚠ Local builds carry patches — read this before upgrading anything
 
@@ -1013,10 +1003,8 @@ service files and the systemd units, and they are the fallback if
 `/usr/local/bin` is ever cleared.
 
 > [!NOTE]
-> **There is a sixth local build, not in this table:** SwayFX, in
-> `/opt/swayfx`, as an additional GDM session. It is a fork of sway rather than
-> a patched package, and its own patches are listed in *SwayFX — the effects
-> build* below.
+> **SwayFX is a fifth local build**, in `/opt/swayfx`, as an additional GDM
+> session. Its two patches are listed in *SwayFX — the effects build* below.
 
 ### Rebuilding
 
@@ -1030,9 +1018,8 @@ sudo ~/projects/sway-migration/staged/swaync-0.11.0/install.sh --apply
 stages the result; it never installs. It applies every
 `config/sway/<component>-*.patch` and stops if one does not apply. It then looks
 for a string from each patch in the finished binary and stops if one is absent.
-That check is there because a swaync rebuilt by hand for the per-output patch
-left out `system-stats` and the fade, and nothing said so: swaync skips a
-widget it does not know, and a missing fade is easy not to notice. A new patch
+Nothing else would report a missing patch: swaync skips a widget it does not
+know, and a missing fade is easy not to notice. A new patch
 file needs an entry in the component's `markers` list, or the build refuses to
 start compiling.
 
@@ -1061,21 +1048,19 @@ sudo install -m0755 build/src/swayosd-{server,client} /usr/local/bin/
 ```
 
 > [!WARNING]
-> **Install to `/usr/local/bin`, never `~/.local/bin`.** sway's PATH is
-> `/opt/sway-next/bin:~/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`
-> (GDM starts sway without a login shell, so `~/.local/bin` is absent). A binary
-> installed there is invisible to every `exec_always` and every keybinding, and
-> the failure is silent. This was hit for real: a `~/.local` swayosd install
-> left a **0.1.0 client talking to a 0.3.2 server**, which exits 0 and draws
-> nothing, so both the volume and brightness OSDs went dead with no error.
+> **Install to `/usr/local/bin`, never `~/.local/bin`.** GDM starts sway without a
+> login shell, so `~/.local/bin` is not on its PATH. A binary installed there is
+> invisible to every `exec_always` and every keybinding, and the failure is
+> silent. With swayosd it left a **0.1.0 client talking to a 0.3.2 server**, which
+> exits 0 and draws nothing.
 > Verify with
 > `env PATH="$(tr '\0' '\n' </proc/$(pgrep -x sway)/environ | grep ^PATH= | cut -d= -f2-)" command -v <binary>`.
 
 ### swayosd is a local build (v0.3.2 vs trixie's 0.1.0)
 
 Trixie ships **0.1.0**, which cannot draw a progress bar at an arbitrary value:
-`--custom-progress` arrived in **0.2.1** and `min_brightness` in **0.3.0**. That
-is why the brightness OSD used to be a bare number. `sway-brightness` calls
+`--custom-progress` arrived in **0.2.1** and `min_brightness` in **0.3.0**.
+`sway-brightness` calls
 `--custom-progress` / `--custom-progress-text` / `--custom-icon`, all of which
 exist in 0.3.2 under exactly those names.
 
@@ -1092,15 +1077,14 @@ differential: unpatched renders **2** distinct opacity levels, patched renders
 
 ### swaync is a local build (0.11.0 + three patches)
 
-To see which patches an installed binary carries (all three strings should
-appear, the stock build has none):
+`dfinstall status` names a patch the installed binary lacks. To look by hand (all
+three should appear, the stock build has none):
 
 ```bash
-strings /usr/local/bin/swaync | grep -oE 'system-stats|cc_is_open|layer-shell-cover-other-outputs' | sort | uniq -c
+strings /usr/local/bin/swaync | grep -oE 'system-stats|control_center_cc_fade_value_cb|layer-shell-cover-other-outputs' | sort -u
 ```
 
-**`system-stats`** is the cpu/memory/temperature readout that used to be waybar's
-`group/system` drawer. It exists because swaync 0.11 has no widget that can show
+**`system-stats`** is the cpu, memory, temperature and battery readout. It exists because swaync 0.11 has no widget that can show
 a *changing* value: `label` takes a static `text` and there is no
 exec-and-refresh anywhere in the widget set. Three things it deliberately gets
 right:
@@ -1113,7 +1097,7 @@ right:
   cache, so it reports a machine with a warm cache as nearly full.
 
 It reuses the stable `/sys/devices/platform/coretemp.0/hwmon` path rather than
-`/sys/class/hwmon`, for the reason recorded in `config/waybar/config`.
+`/sys/class/hwmon`, where the numbers depend on the order in which drivers load.
 
 > [!WARNING]
 > **Vala has no `\U` escape** (only `\u`, four hex digits) and every Nerd Font
@@ -1140,53 +1124,34 @@ reads as lag on something you opened to click. Two non-obvious hazards:
 Verified by differential against the stock Debian binary: stock renders **2**
 distinct opacity levels, patched renders **6** in and **5** out.
 
-**Per-output cover-screen** (`layer-shell-cover-other-outputs`) exists because
-`layer-shell-cover-screen: true` was doing *two* things at once. On the panel's
-own output it full-bleeds a transparent ControlCenter surface so a click
-anywhere outside the visible panel dismisses (the intent everyone actually
-wants). On every OTHER output it also spawns a `BlankWindow` layer-shell
-surface (measured on the 3-output dock: `1920x1200 @0,0` on eDP-1 +
-`2560x1440 @0,0` on HDMI-A-1 while the panel rendered only on DVI-I-1), and
-those blanks sit on top of the other outputs' waybars. First tap on any bar
-on a screen that is not the panel's gets eaten to dismiss swaync instead of
-firing the on-click. The waybar patch (`sway-bar-click`, above) never runs
-because its on-click never gets invoked.
+**Per-output cover-screen** (`layer-shell-cover-other-outputs`) splits two things
+that `layer-shell-cover-screen: true` does at once. On the panel's own output it
+stretches a transparent surface over the screen, so that a click outside the panel
+closes it. On every OTHER output it opens a `BlankWindow`, which sits on top of
+that output's waybar: the first click on any bar there closes swaync instead of
+reaching the module, and `sway-bar-click` never runs.
 
-swaync 0.11 has no upstream toggle between "full-bleed on this output only"
-and "full-bleed on every output"; the two are collapsed into
-`layer-shell-cover-screen`, and there is no monitor-selectivity anywhere in
-the source. The patch adds a new `layer-shell-cover-other-outputs` boolean
-(defaults to true = current behavior). When false, `init_blank_windows` skips
-creating the per-monitor blanks entirely; `show_blank_windows` then iterates
-an empty array and is a no-op. The panel's own output is unaffected (its
-full-bleed still comes from `layer-shell-cover-screen`), so click-outside
-still dismisses on the panel's own screen. **Trade-off**: click-outside on
-the OTHER screens no longer dismisses (there is no surface there to click
-into). Escape, the bell button, and interacting on the panel's own screen
-still all dismiss.
+With the new option false (the default is true, as upstream behaves),
+`init_blank_windows` creates no blanks. **Trade-off**: a click on another screen no
+longer closes the panel. Escape, the bell button and a click on the panel's own
+screen still do.
 
 Four files: `src/configModel/configModel.vala` adds the property (default
 true); `src/configSchema.json` declares it; `src/config.json.in` sets the
 default; `src/swayncDaemon/swayncDaemon.vala` gates `init_blank_windows` on
-it. 37 net added lines; verified compiling + applying cleanly to a pristine
-`0.11.0` tree. `layer-shell-cover-other-outputs: false` is set in
-`config/swaync/config.json`; the packaged 0.11.0 binary ignores the unknown
-key, so the config is safe on either build.
+it. `layer-shell-cover-other-outputs: false` is set in
+`config/swaync/config.json`; the packaged binary ignores the unknown key.
 
 ### waybar is a local build (0.16.0 + on-click output routing)
 
 trixie ships 0.12.0. The build exists to close **one gap**: a bar module's
-`on-click` handler has no way to know which of the (up to nine, on this dock)
-bars it fired on. waybar sets `WAYBAR_OUTPUT_NAME` for a custom module's
+`on-click` handler has no way to know which output's bar it fired on. waybar sets `WAYBAR_OUTPUT_NAME` for a custom module's
 `exec`, but not for `on-click`, `on-scroll` or `on-update`. So a click on
 eDP-1's bar and a click on DVI-I-1's bar produce identical env.
 
-That gap is what made the calendar and control-center panels open on the
-*focused* output rather than the *clicked* one. Hovering a bar moves no focus,
-even with focus_follows_mouse on, so the click could not reach the routing
-decision. With the env var threaded through, `sway-bar-click` reads it, focuses
-that output, and the existing "opens on focused output" behavior does the right
-thing.
+Without it the panels open on the *focused* output rather than the *clicked* one,
+because hovering a bar moves no focus, even with focus_follows_mouse on. With it,
+`sway-bar-click` focuses the clicked output first.
 
 0.15.0 gained a `forkExec` that takes an output name, so the patch no longer
 carries that part. What is left:
@@ -1204,8 +1169,7 @@ contains it too.
 `swaymsg focus output "$WAYBAR_OUTPUT_NAME"`, and `exec "$@"`. On an unpatched
 waybar the variable is unset and it reduces to a plain `exec`; the same config
 works either way. Every panel-opening handler in `config/waybar/config`
-(calendar, control center, swaync toggle/dismiss, powermenu) and every
-workspace-number click goes through it.
+and every workspace-number click goes through it.
 
 `build.sh` turns `auto_features` off and names every feature it wants. With
 `auto`, a missing `-dev` package drops a module from the binary and the build
@@ -1214,10 +1178,8 @@ still succeeds.
 ### xdg-desktop-portal-luminous is a local build (0.1.22 + input-only layout)
 
 luminous serves RemoteDesktop under sway, which is how a Deskflow client moves
-the pointer and types here. Most of what the first local build carried is
-upstream as of 0.1.22: the `ConnectToEIS` arguments, a connected socket, the EIS
-region and keymap, and starting the EIS server without a panic. One patch is left,
-for a session that sends input and shares no screen:
+the pointer and types here. It needs 0.1.22 or later, and one patch for a session
+that sends input and shares no screen:
 
 - Upstream opens the monitor picker whenever there is more than one output. The
   answer means nothing to such a session, and an unattended client waits on it.
@@ -1227,8 +1189,7 @@ for a session that sends input and shares no screen:
   size of the whole layout.
 
 > [!IMPORTANT]
-> **0.1.22 asks before every remote session.** The build it replaces never asked.
-> The dialog offers "always allow" only to a program with an app id, which a
+> **0.1.22 asks before every remote session.** The dialog offers "always allow" only to a program with an app id, which a
 > Deskflow started from the host usually lacks, and the unit's
 > `ProtectHome=read-only` would stop luminous from saving that answer anyway.
 > So allow it by hand, in `~/.config/xdg-desktop-portal-luminous/whitelist.json`:
