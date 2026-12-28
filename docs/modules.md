@@ -409,7 +409,10 @@ not install pwsh itself: use Microsoft's package repository on Linux or
   which a test keeps equal to `$OhMyPoshTag`), with each platform's sha256 from that
   release's `checksums.txt`. Both platforms render one theme, and Oh My Posh has dropped
   theme options between releases, so a newer brew build is not used. To bump it, change
-  both pins and the hashes together.
+  both pins together and put the new hashes in front of the old ones.
+- **Your own Oh My Posh is kept.** Its installer also writes to `~/.local/bin`, so
+  dfinstall replaces or uninstalls that file only when its sha256 is one dfinstall has
+  pinned. Otherwise install warns and leaves it; move it away to get the pinned release.
 - **Only the profile is linked.** pwsh does not resolve a symlinked `$PROFILE`, so
   `$PSScriptRoot` is `~/.config/powershell`; the profile finds `readline.ps1`,
   `aliases.ps1` and `prompt.ps1` through the link's target instead.

@@ -2,12 +2,12 @@ package modules
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
 )
@@ -24,12 +24,14 @@ func (PowershellModule) Name() string { return "powershell" }
 const ohMyPoshTag = "v33.4.2"
 
 // ohMyPoshSha256 are the release's checksums.txt entries, pinned rather than
-// read from the API so a re-uploaded asset is refused.
-var ohMyPoshSha256 = map[string]string{
-	"linux/amd64":  "87817a0cdc77ebb8d037784bc13544966e4a3010dd4f18ebf0ebcb306e284aa2",
-	"linux/arm64":  "0b7624ee34f11d616d8d0f03a3762518d379b14e89d2d34928281975eccbd0f2",
-	"darwin/amd64": "fe17794faf9bcde2ac398281253ae01a58d48d677ce0900d8cdc23a23c8d43e7",
-	"darwin/arm64": "821f476b1f81863cbb53eeab17a1aff682aaadcc7293c04b80bac0c0f922398c",
+// read from the API so a re-uploaded asset is refused. The first is the pinned
+// release's; keep the older ones after it on a bump, because a copy that matches
+// none of them is treated as the user's own.
+var ohMyPoshSha256 = map[string][]string{
+	"linux/amd64":  {"87817a0cdc77ebb8d037784bc13544966e4a3010dd4f18ebf0ebcb306e284aa2"},
+	"linux/arm64":  {"0b7624ee34f11d616d8d0f03a3762518d379b14e89d2d34928281975eccbd0f2"},
+	"darwin/amd64": {"fe17794faf9bcde2ac398281253ae01a58d48d677ce0900d8cdc23a23c8d43e7"},
+	"darwin/arm64": {"821f476b1f81863cbb53eeab17a1aff682aaadcc7293c04b80bac0c0f922398c"},
 }
 
 // Links is the profile alone: pwsh does not resolve a linked $PROFILE, so
@@ -49,6 +51,16 @@ func pwshInstalled() bool {
 func (PowershellModule) AppInstalled() bool { return pwshInstalled() }
 
 func ohMyPoshPath() string { return core.HomeTarget(".local", "bin", "oh-my-posh") }
+
+// ownOhMyPosh reports whether path is a copy dfinstall installed. Oh My Posh's
+// own installer writes to the same path.
+func ownOhMyPosh(path string) bool {
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	sum, err := core.FileHash(path)
+	return err == nil && slices.Contains(ohMyPoshSha256[runtime.GOOS+"/"+runtime.GOARCH], sum)
+}
 
 func (m PowershellModule) Install(ctx context.Context) error {
 	if !pwshInstalled() {
@@ -71,8 +83,12 @@ func ensureOhMyPosh(ctx context.Context) error {
 		core.Ok("Oh My Posh %s", ohMyPoshTag)
 		return nil
 	}
-	sum, ok := ohMyPoshSha256[runtime.GOOS+"/"+runtime.GOARCH]
-	if !ok {
+	if _, err := os.Lstat(dst); err == nil && !ownOhMyPosh(dst) {
+		core.Warn("%s was not installed by dfinstall, keeping it; the theme is made for %s", dst, ohMyPoshTag)
+		return nil
+	}
+	sums := ohMyPoshSha256[runtime.GOOS+"/"+runtime.GOARCH]
+	if len(sums) == 0 {
 		core.Warn("no pinned Oh My Posh build for %s/%s; pwsh keeps its default prompt", runtime.GOOS, runtime.GOARCH)
 		return nil
 	}
@@ -85,7 +101,7 @@ func ensureOhMyPosh(ctx context.Context) error {
 	asset := ghAsset{
 		Name:   name,
 		URL:    fmt.Sprintf("https://github.com/JanDeDobbeleer/oh-my-posh/releases/download/%s/%s", ohMyPoshTag, name),
-		Digest: "sha256:" + sum,
+		Digest: "sha256:" + sums[0],
 	}
 	tmp, err := os.MkdirTemp("", "oh-my-posh-*")
 	if err != nil {
@@ -108,7 +124,11 @@ func (m PowershellModule) Uninstall(ctx context.Context) error {
 		return err
 	}
 	dst := ohMyPoshPath()
-	if dst == "" {
+	if _, err := os.Lstat(dst); err != nil {
+		return nil
+	}
+	if !ownOhMyPosh(dst) {
+		core.Info("keeping %s: not installed by dfinstall", dst)
 		return nil
 	}
 	if core.DryRun {
@@ -117,7 +137,7 @@ func (m PowershellModule) Uninstall(ctx context.Context) error {
 	}
 	if err := os.Remove(dst); err == nil {
 		core.Changed("removed %s", dst)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else {
 		core.Warn("could not remove %s: %v", dst, err)
 	}
 	return nil
