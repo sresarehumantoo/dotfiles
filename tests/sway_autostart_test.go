@@ -36,7 +36,7 @@ case $* in *" stop "*) [ -z "$STUCK" ] || exec /bin/sleep 20 ;; esac`,
 		}),
 		home: t.TempDir(),
 	}
-	for _, tool := range []string{"cat", "date", "dirname", "flock", "grep", "pgrep", "ps", "readlink", "rm", "sed", "sleep", "stat", "timeout", "tr"} {
+	for _, tool := range []string{"awk", "cat", "date", "dirname", "flock", "grep", "pgrep", "ps", "readlink", "rm", "sed", "sleep", "stat", "timeout", "tr"} {
 		real, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skip(err)
@@ -177,9 +177,6 @@ func (s *swaySession) ended() {
 func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 	t.Parallel()
 	s := newSwayHost(t).compositor(t, "a", "wayland-1")
-	if err := os.WriteFile(s.sock+".idle", nil, 0o600); err != nil { // left by a crash
-		t.Fatal(err)
-	}
 	s.load()
 	first := s.locker()
 
@@ -188,7 +185,7 @@ func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, fd := range fds {
-		if target, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(first), "fd", fd.Name())); target == s.sock+".idle" {
+		if target, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(first), "fd", fd.Name())); strings.HasSuffix(target, ".idle") {
 			t.Error("swayidle, and so swaylock, holds the session's lock file")
 		}
 	}
@@ -235,7 +232,7 @@ func TestSwayidleLastsAsLongAsTheSession(t *testing.T) {
 
 	s.crash()
 	s.ended()
-	if left, _ := filepath.Glob(s.sock + ".idle"); len(left) > 0 {
+	if left, _ := filepath.Glob(s.sock + "*.idle"); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
 }
@@ -280,6 +277,28 @@ func TestCrashAndLoginAtOnce(t *testing.T) {
 	}
 	if n := len(processesWith("swayidle", "XDG_RUNTIME_DIR="+h.runtime)); n != 1 {
 		t.Errorf("%d swayidle processes, want 1", n)
+	}
+}
+
+// sway takes the last session's SWAYSOCK again when the name is free, but its
+// WAYLAND_DISPLAY can differ.
+func TestLoginAtOnceWithTheSameSocketName(t *testing.T) {
+	t.Parallel()
+	h := newSwayHost(t)
+	old := h.compositor(t, "a", "wayland-2")
+	old.load()
+	old.locker()
+	old.crash()
+
+	s := h.compositor(t, "a", "wayland-1")
+	s.load()
+	time.Sleep(2500 * time.Millisecond) // past the old script's pause
+	s.load()
+	if pid := s.locker(); !slices.Contains(processesWith("swayidle", "WAYLAND_DISPLAY="+s.display), pid) {
+		t.Error("swayidle runs on the last session's display")
+	}
+	if n := len(processesWith("sway-autostart", "XDG_RUNTIME_DIR="+h.runtime)); n != 1 {
+		t.Errorf("%d sway-autostart processes, want 1", n)
 	}
 }
 
