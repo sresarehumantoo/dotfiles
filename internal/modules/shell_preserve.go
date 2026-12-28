@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 	"github.com/sresarehumantoo/dotfiles/v3/internal/core"
 )
@@ -120,11 +120,24 @@ func looksSourceable(path string) bool {
 // validPreservePath matches safe relative paths (dotfiles in $HOME, no slashes, no injection).
 var validPreservePath = regexp.MustCompile(`^\.[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
-// escKeyMap returns the default huh keymap with ESC/q added to the Quit binding.
-func escKeyMap() *huh.KeyMap {
+// withMenuKeys makes ESC and q quit the form as well as Ctrl+C, except while a
+// filter is being typed, where q is text and ESC leaves the filter.
+func withMenuKeys(form *huh.Form) *huh.Form {
 	km := huh.NewDefaultKeyMap()
-	km.Quit = key.NewBinding(key.WithKeys("esc", "ctrl+c", "q"))
-	return km
+	filter := func(_ tea.Model, msg tea.Msg) tea.Msg {
+		// bubbletea does not wait for its input reader after an interrupt, and a
+		// reader left behind takes a key from the next form.
+		if _, ok := msg.(tea.InterruptMsg); ok && form.State == huh.StateAborted {
+			return tea.QuitMsg{}
+		}
+		km.Quit.SetKeys("esc", "ctrl+c", "q")
+		if f, ok := form.GetFocusedField().(interface{ GetFiltering() bool }); ok && f.GetFiltering() {
+			km.Quit.SetKeys("ctrl+c")
+		}
+		return msg
+	}
+	// WithProgramOptions replaces huh's defaults, so the first two repeat them.
+	return form.WithKeyMap(km).WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithFilter(filter))
 }
 
 // ScanCustomShellFiles globs $HOME for shell-like dotfiles that aren't managed by dfinstall.
