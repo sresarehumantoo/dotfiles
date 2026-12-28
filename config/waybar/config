@@ -227,7 +227,8 @@
         "format-charging": "{icon}",
         "format-plugged": "󰚥",
         "format-icons": {
-            // waybar gives each icon 100/11 percent: with fewer, 85% already draws a full battery. Keep both the same length.
+            // Each icon covers 100/11 percent. With six or fewer, 85% already draws a full battery. Keep both the same length.
+            // The fallback list must be named "default": with any other name no icon is drawn, and no error is shown.
             "charging": [
                 "󰢟",
                 "󰢜", "󰂆", "󰂇", "󰂈", "󰢝",
